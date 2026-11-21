@@ -378,6 +378,26 @@
     "links": ["programming/Programming"]
   },
   {
+    "slug": "hardware/Servos/Servos",
+    "title": "Servos",
+    "category": "",
+    "subcategory": "",
+    "summary": "Different types of servos.",
+    "date": "2026-11-12",
+    "nodeType": "article",
+    "links": ["programming/Programming"]
+  },
+  {
+    "slug": "hardware/Microphones/Microphones",
+    "title": "Microphones",
+    "category": "",
+    "subcategory": "",
+    "summary": "Different types of Microphones.",
+    "date": "2026-11-12",
+    "nodeType": "article",
+    "links": ["programming/Programming"]
+  },
+  {
     "slug": "Discrete Differential Geometry/DDG",
     "title": "DDG",
     "category": "Mathematics",

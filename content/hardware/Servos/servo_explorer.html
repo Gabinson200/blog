@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Servo Explorer</title>
+
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    overflow: hidden;
+    background: transparent;
+    color: #f5f5f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+
+  .servo-widget {
+    width: 100%;
+    padding: 16px;
+    background: #121212;
+    border: 1px solid #444;
+    border-radius: 12px;
+  }
+
+  h3 { margin: 0 0 8px; font-size: 1.18rem; }
+  h4 { margin: 0 0 10px; font-size: 1rem; }
+
+  .description {
+    margin: 0 0 14px;
+    color: #ccc;
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    margin-bottom: 12px;
+    font-size: 0.9rem;
+  }
+
+  .seg { display: inline-flex; border: 1px solid #444; border-radius: 8px; overflow: hidden; }
+
+  button {
+    font: inherit;
+    color: #f5f5f5;
+    background: #1b1b1b;
+    border: 1px solid #444;
+    border-radius: 8px;
+    padding: 6px 12px;
+    cursor: pointer;
+  }
+
+  .seg button { border: 0; border-radius: 0; }
+  .seg button + button { border-left: 1px solid #444; }
+  button[aria-pressed="true"] { background: #42a5f5; color: #0b0b0b; font-weight: 700; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #42a5f5; outline-offset: 2px; }
+
+  label { display: inline-flex; align-items: center; gap: 6px; color: #ccc; cursor: pointer; }
+  input[type="range"] { width: 110px; accent-color: #42a5f5; }
+  input[type="checkbox"] { accent-color: #42a5f5; }
+
+  .view {
+    position: relative;
+    width: 100%;
+    background: radial-gradient(ellipse at 50% 40%, #1d2128 0%, #0e0f12 75%);
+    border: 1px solid #333;
+    border-radius: 8px;
+    overflow: hidden;
+    touch-action: none;
+    /* No iOS selection/callout/tap flash while dragging or long-pressing the model. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .view canvas { display: block; }
+
+  .tip {
+    position: absolute;
+    max-width: 280px;
+    padding: 8px 10px;
+    background: rgba(18, 18, 18, 0.95);
+    border: 1px solid #42a5f5;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    pointer-events: none;
+  }
+
+  .tip b { display: block; margin-bottom: 3px; color: #42a5f5; }
+  .tip p { margin: 0; color: #ddd; }
+
+  .diagram {
+    margin-top: 14px;
+    padding: 12px;
+    background: #1b1b1b;
+    border: 1px solid #333;
+    border-radius: 8px;
+  }
+
+  .svgwrap { overflow-x: auto; }
+  .svgwrap svg { display: block; width: 100%; margin: 0 auto; height: auto; }
+
+  .diagram p {
+    margin: 10px 0 0;
+    color: #ccc;
+    font-size: 0.88rem;
+    line-height: 1.5;
+  }
+
+  .legend { color: #999; font-size: 0.8rem; margin-top: 6px; }
+  .legend span { white-space: nowrap; margin-right: 14px; }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 5px; }
+</style>
+</head>
+
+<body>
+<div class="servo-widget">
+  <h3>Inside a hobby servo</h3>
+  <p class="description">
+    Drag to orbit, scroll or pinch to zoom, and right-drag or two-finger drag to pan. Hover (or tap) a part to see what it does, and click the circuit board to see how
+    the electronics close the feedback loop. Switch between analog and digital to see what changes.
+  </p>
+
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Servo type">
+      <button type="button" data-mode="analog" aria-pressed="true">Analog</button>
+      <button type="button" data-mode="digital" aria-pressed="false">Digital</button>
+    </div>
+    <label>Explode <input id="explode" type="range" min="0" max="1" step="0.01" value="0.4"></label>
+    <label><input id="xray" type="checkbox" checked> X-ray case</label>
+    <label><input id="spin" type="checkbox" checked> Animate</label>
+    <button type="button" id="circuitBtn" aria-pressed="false">Show circuit</button>
+  </div>
+
+  <div id="view" class="view">
+    <div id="tip" class="tip" role="status" hidden></div>
+  </div>
+
+  <div id="diagram" class="diagram" hidden>
+    <h4 id="diagTitle"></h4>
+    <div class="svgwrap"><svg id="diagSvg" xmlns="http://www.w3.org/2000/svg" role="img"></svg></div>
+    <div class="legend">
+      <span><i style="border-color:#bbb"></i>electrical signal</span>
+      <span><i style="border-color:#ffa726"></i>mechanical / feedback path</span>
+      <span><i style="border-color:#42a5f5;border-top-style:dashed"></i>one chip</span>
+    </div>
+    <p id="diagNote"></p>
+  </div>
+</div>
+
+<script type="module">
+// Full +esm URLs instead of an import map: import maps need Safari/iOS 16.4+.
+// jsDelivr rewrites the addons' `three` import to this same URL, so only one copy loads.
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/+esm';
+import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js/+esm';
+import { RoomEnvironment } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/environments/RoomEnvironment.js/+esm';
+
+/* ---------- scene ---------- */
+
+const view = document.getElementById('view');
+const tip = document.getElementById('tip');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 0.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(40, 90, 60);
+scene.add(sun);
+
+const camera = new THREE.PerspectiveCamera(36, 1, 1, 1000);
+camera.position.set(66, 64, 96);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(-5, 20, 0);
+controls.enableDamping = true;
+// Wheel/pinch zoom only applies over the canvas; elsewhere the article scrolls as usual.
+controls.minDistance = 30;
+controls.maxDistance = 220;
+controls.update();
+
+const root = new THREE.Group();
+scene.add(root);
+
+/* ---------- geometry helpers (units: mm, y up) ---------- */
+
+const METAL = { metalness: 0.85, roughness: 0.35 };
+const mk = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...o });
+
+function add(g, geo, color, o, x, y, z) {
+  const m = new THREE.Mesh(geo, mk(color, o));
+  m.position.set(x, y, z);
+  g.add(m);
+  return m;
+}
+
+const box = (g, color, o, w, h, d, x, y0, z) => add(g, new THREE.BoxGeometry(w, h, d), color, o, x, y0 + h / 2, z);
+const cyl = (g, color, o, r, y0, y1, x, z, seg = 32) =>
+  add(g, new THREE.CylinderGeometry(r, r, y1 - y0, seg), color, o, x, (y0 + y1) / 2, z);
+
+// Extrude a 2D shape upward: shape (sx, sy) lands at world (sx, y, -sy).
+function extrude(g, color, o, shape, depth, y0, x = 0, z = 0) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 24 });
+  geo.rotateX(-Math.PI / 2);
+  return add(g, geo, color, o, x, y0, z);
+}
+
+const rect = (x0, y0, x1, y1, path = new THREE.Shape()) =>
+  (path.moveTo(x0, y0), path.lineTo(x1, y0), path.lineTo(x1, y1), path.lineTo(x0, y1), path.closePath(), path);
+
+function hole(shape, x, y, r) {
+  const p = new THREE.Path();
+  p.absarc(x, y, r, 0, Math.PI * 2, true);
+  shape.holes.push(p);
+}
+
+// Trapezoid-tooth spur gear, tooth 0 centred on the +x axis.
+function gearShape(n, m, holeR = 0) {
+  const r = n * m / 2, ra = r + m, rf = r - 1.25 * m, p = Math.PI / n;
+  const s = new THREE.Shape();
+  for (let i = 0; i < n; i++) {
+    const a = 2 * Math.PI * i / n;
+    [[rf, a - 0.62 * p], [ra, a - 0.3 * p], [ra, a + 0.3 * p], [rf, a + 0.62 * p]].forEach(([rr, aa], k) =>
+      (i || k ? s.lineTo : s.moveTo).call(s, rr * Math.cos(aa), rr * Math.sin(aa)));
+  }
+  s.closePath();
+  if (holeR) hole(s, 0, 0, holeR);
+  return s;
+}
+
+/* ---------- parts registry ---------- */
+
+const parts = [];
+let mode = 'analog';
+
+function part(name, desc, explodeY, flags = {}) {
+  const g = new THREE.Group();
+  g.userData = { isPart: true, name, desc, explode: explodeY, ...flags };
+  root.add(g);
+  parts.push(g);
+  return g;
+}
+
+function spinner(g, x, z) {
+  const s = new THREE.Group();
+  s.position.set(x, 0, z);
+  g.add(s);
+  return s;
+}
+
+/* ---------- gear train layout ----------
+   Gear math is done in the plane (u, v) = (x, -z), where rotation.y is counter-clockwise. */
+
+const MOD = 0.4;
+const N = { pin: 6, g1L: 30, g1s: 8, g2L: 28, g2s: 9, out: 35 };
+const R = n => n * MOD / 2;
+
+const P_PIN = { u: -11.5, v: 0 };
+const P_OUT = { u: 10, v: 0 };
+const P_G1 = {
+  u: P_PIN.u + (R(N.pin) + R(N.g1L)) * Math.cos(-0.26),
+  v: P_PIN.v + (R(N.pin) + R(N.g1L)) * Math.sin(-0.26)
+};
+
+function circleMeet(A, ra, B, rb) {
+  const dx = B.u - A.u, dy = B.v - A.v, d = Math.hypot(dx, dy);
+  const a = (d * d + ra * ra - rb * rb) / (2 * d), h = Math.sqrt(ra * ra - a * a);
+  return { u: A.u + (a * dx - h * dy) / d, v: A.v + (a * dy + h * dx) / d };
+}
+
+const P_G2 = circleMeet(P_G1, R(N.g1s) + R(N.g2L), P_OUT, R(N.g2s) + R(N.out));
+const dist = (A, B) => Math.hypot(A.u - B.u, A.v - B.v);
+console.assert(Math.abs(dist(P_PIN, P_G1) - R(N.pin) - R(N.g1L)) < 1e-9, 'pinion/gear1 mesh');
+console.assert(Math.abs(dist(P_G1, P_G2) - R(N.g1s) - R(N.g2L)) < 1e-9, 'gear1/gear2 mesh');
+console.assert(Math.abs(dist(P_G2, P_OUT) - R(N.g2s) - R(N.out)) < 1e-9, 'gear2/output mesh');
+
+const STAGE = [N.g1L / N.pin, N.g2L / N.g1s, N.out / N.g2s];
+const RATIO = Math.round(STAGE[0] * STAGE[1] * STAGE[2]);
+const fx = r => r.toFixed(r % 1 ? 2 : 0).replace(/0$/, '');
+
+// Angle of gear B given meshing gear A at angle phiA (tooth of A meets a gap of B).
+function meshAngle(phiA, A, nA, B, nB) {
+  const a = Math.atan2(B.v - A.v, B.u - A.u);
+  return a + Math.PI + Math.PI / nB - (nA / nB) * (phiA - a);
+}
+
+/* ---------- case ---------- */
+
+const CASE_BLUE = 0x1d4e89;
+
+{
+  const g = part('Bottom cover',
+    'Closes the electronics bay under the circuit board. The four case screws pass through it.', -14, { isCase: true });
+  box(g, CASE_BLUE, {}, 40, 4, 20, 0, 0, 0);
+}
+
+{
+  const g = part('Middle housing',
+    'The main body. It holds the motor and potentiometer, and its mounting tabs ("ears") screw the servo to your frame.',
+    0, { isCase: true });
+  const frame = rect(-20, -10, 20, 10);
+  frame.holes.push(rect(-18.5, -8.5, 18.5, 8.5, new THREE.Path()));
+  extrude(g, CASE_BLUE, {}, frame, 24, 4);
+  for (const s of [1, -1]) {
+    const tab = rect(Math.min(20 * s, 27 * s), -9.5, Math.max(20 * s, 27 * s), 9.5);
+    hole(tab, 23.8 * s, 5, 1.3);
+    hole(tab, 23.8 * s, -5, 1.3);
+    extrude(g, CASE_BLUE, {}, tab, 2.5, 25.5);
+  }
+}
+
+{
+  const g = part('Top cover',
+    'Upper case. It holds the gear axles and the output bushing. Water-resistant servos seal its joint with a gasket.',
+    16, { isCase: true });
+  box(g, CASE_BLUE, {}, 40, 8, 20, 0, 28, 0);
+  cyl(g, CASE_BLUE, {}, 5.5, 36, 37.5, P_OUT.u, -P_OUT.v);
+}
+
+{
+  const g = part('Output bushing',
+    'A brass bushing, or a ball bearing on better servos. It takes the side loads from the horn so the gears do not have to.', 16);
+  cyl(g, 0xc9a24a, METAL, 3.1, 35.4, 37.7, P_OUT.u, -P_OUT.v);
+}
+
+{
+  const g = part('Case screws',
+    'Four long screws clamp the bottom cover, middle housing and top cover together.', -22);
+  for (const x of [-18.2, 18.2]) for (const z of [-8.2, 8.2]) {
+    cyl(g, 0xb8bcc2, METAL, 0.7, 0.6, 34, x, z, 12);
+    cyl(g, 0xb8bcc2, METAL, 1.3, -0.4, 0.6, x, z, 16);
+  }
+}
+
+/* ---------- drivetrain ---------- */
+
+const spins = {};
+
+{
+  const g = part('DC motor', {
+    analog: 'A small brushed DC motor spinning at roughly 10,000 RPM. The H-bridge chooses its direction by flipping the polarity of the voltage across it.',
+    digital: 'A small brushed DC motor spinning at roughly 10,000 RPM. Higher-end digital servos often use a coreless motor, whose light rotor speeds up faster and suits the fast correction pulses.'
+  }, 0);
+  const x = P_PIN.u, z = -P_PIN.v;
+  cyl(g, 0x2a2a2a, {}, 5.6, 8.5, 10, x, z);
+  cyl(g, 0xa3a9b0, METAL, 6, 10, 26.5, x, z);
+  cyl(g, 0x8d939a, METAL, 6.05, 24.5, 25, x, z);
+  cyl(g, 0xa3a9b0, METAL, 1.6, 26.5, 27.2, x, z, 16);
+  cyl(g, 0xd0d4d8, METAL, 0.5, 26.5, 30.5, x, z, 12);
+  for (const s of [-1, 1]) box(g, 0xc9a24a, METAL, 0.3, 1.9, 1.2, x, 6.6, z + 3.5 * s);
+}
+
+{
+  const g = part('Motor pinion',
+    `A small ${N.pin}-tooth brass gear pressed onto the motor shaft. It is the first and fastest stage of the gear reduction.`, 0);
+  spins.pin = spinner(g, P_PIN.u, -P_PIN.v);
+  extrude(spins.pin, 0xc9a24a, METAL, gearShape(N.pin, MOD), 1.5, 29);
+}
+
+{
+  const g = part('Compound gear 1',
+    `A large ${N.g1L}-tooth gear and a small ${N.g1s}-tooth pinion moulded together. The motor pinion drives the large gear, a ${fx(STAGE[0])}:1 reduction. Every stage trades speed for torque.`,
+    4.5);
+  spins.g1 = spinner(g, P_G1.u, -P_G1.v);
+  extrude(spins.g1, 0xe9e4d4, { roughness: 0.5 }, gearShape(N.g1L, MOD, 0.55), 1.5, 29);
+  extrude(spins.g1, 0xe9e4d4, { roughness: 0.5 }, gearShape(N.g1s, MOD, 0.55), 2, 30.5);
+  cyl(g, 0xd0d4d8, METAL, 0.5, 28, 35.5, P_G1.u, -P_G1.v, 12);
+}
+
+{
+  const g = part('Compound gear 2',
+    `A ${N.g2L}-tooth gear driven by gear 1's pinion (${fx(STAGE[1])}:1), with a ${N.g2s}-tooth pinion that drives the output gear (${fx(STAGE[2])}:1). Most hobby servos have three or four stages like this.`,
+    7.5);
+  spins.g2 = spinner(g, P_G2.u, -P_G2.v);
+  extrude(spins.g2, 0xe9e4d4, { roughness: 0.5 }, gearShape(N.g2L, MOD, 0.55), 1.5, 31);
+  extrude(spins.g2, 0xe9e4d4, { roughness: 0.5 }, gearShape(N.g2s, MOD, 0.55), 2, 32.5);
+  cyl(g, 0xd0d4d8, METAL, 0.5, 28, 35.5, P_G2.u, -P_G2.v, 12);
+}
+
+{
+  const g = part('Output gear & shaft',
+    `The last and largest gear. The whole train gives about ${RATIO}:1, so the motor turns about ${RATIO} times for every turn of the output. The shaft also turns the potentiometer, which tells the controller the real output angle.`,
+    10);
+  spins.out = spinner(g, P_OUT.u, -P_OUT.v);
+  extrude(spins.out, 0xe9e4d4, { roughness: 0.5 }, gearShape(N.out, MOD), 1.5, 33);
+  cyl(spins.out, 0xe9e4d4, { roughness: 0.5 }, 2.8, 34.5, 35.3, 0, 0);
+  cyl(spins.out, 0xd0d4d8, METAL, 1.4, 24, 37.5, 0, 0, 20);
+  extrude(spins.out, 0xd0d4d8, METAL, gearShape(25, 0.2), 3.5, 37.5);
+}
+
+{
+  const g = part('Output spline & horn',
+    'The horn sits on a toothed spline (often 25 teeth), so it cannot slip under load. Holes further out give more travel but less force, because T = F × d.',
+    24);
+  spins.horn = spinner(g, P_OUT.u, -P_OUT.v);
+  const s = new THREE.Shape();
+  s.moveTo(-14, -1.8); s.lineTo(-4, -3.6); s.lineTo(4, -3.6); s.lineTo(14, -1.8);
+  s.absarc(14, 0, 1.8, -Math.PI / 2, Math.PI / 2, false);
+  s.lineTo(4, 3.6); s.lineTo(-4, 3.6); s.lineTo(-14, 1.8);
+  s.absarc(-14, 0, 1.8, Math.PI / 2, Math.PI * 1.5, false);
+  for (const x of [6.5, 9, 11.5, 14]) { hole(s, x, 0, 0.55); hole(s, -x, 0, 0.55); }
+  extrude(spins.horn, 0xf2f2f2, { roughness: 0.45 }, s, 1.6, 40.9);
+  cyl(spins.horn, 0xf2f2f2, { roughness: 0.45 }, 3.8, 38.5, 42.5, 0, 0);
+}
+
+{
+  const g = part('Horn screw',
+    'Holds the horn on the spline. Without it, the horn can work loose under vibration.', 30);
+  spins.screw = spinner(g, P_OUT.u, -P_OUT.v);
+  cyl(spins.screw, 0xb8bcc2, METAL, 1.5, 42.5, 43.3, 0, 0, 20);
+  box(spins.screw, 0x333333, {}, 2.2, 0.12, 0.35, 0, 43.25, 0);
+  box(spins.screw, 0x333333, {}, 0.35, 0.12, 2.2, 0, 43.25, 0);
+}
+
+{
+  const g = part('Feedback potentiometer',
+    'A variable resistor turned by the output shaft. Its wiper voltage is proportional to the output angle, and that feedback is what makes it a servo: a closed loop. Some newer servos use a magnetic encoder instead.',
+    0);
+  cyl(g, 0x2b2d31, { roughness: 0.4 }, 5, 12, 23, P_OUT.u, -P_OUT.v);
+  cyl(g, 0xc9a24a, METAL, 2.2, 23, 24, P_OUT.u, -P_OUT.v);
+  for (const z of [-2.5, 0, 2.5]) box(g, 0xc9a24a, METAL, 0.6, 5.4, 0.3, 6, 6.6, z);
+}
+
+/* ---------- electronics ---------- */
+
+const PCB_EX = -7;
+const TOP = 6.6; // PCB top surface
+
+{
+  const g = part('Control board (PCB)', {
+    analog: 'The analog control board. A dedicated servo IC compares each incoming pulse with the potentiometer and drives the motor through discrete transistors.',
+    digital: 'The digital control board. A small microcontroller measures the pulse, reads the potentiometer and runs the control loop in firmware, driving the motor through MOSFETs.'
+  }, PCB_EX, { circuit: true });
+  box(g, 0x1f6f3a, { roughness: 0.5 }, 34, 1.6, 17, 0, 5, 0);
+  const pad = (x, z, w = 1.6, d = 0.9) => box(g, 0xd4af37, METAL, w, 0.06, d, x, TOP, z);
+  [-1.27, 0, 1.27].forEach(z => pad(-15.5, z));
+  [-3.5, 3.5].forEach(z => pad(-11.5, z, 1.2, 1.8));
+  [-2.5, 0, 2.5].forEach(z => pad(6, z, 1, 1));
+  const trace = (x0, z0, x1, z1) => box(g, 0x2f9450, { roughness: 0.5 },
+    Math.abs(x1 - x0) + 0.3, 0.03, Math.abs(z1 - z0) + 0.3, (x0 + x1) / 2, TOP, (z0 + z1) / 2);
+  trace(-15, 0, -6, 0); trace(-6, 0, -6, -2);
+  trace(-15, 1.27, -13, 1.27); trace(-13, 1.27, -13, 7.5); trace(-13, 7.5, 1, 7.5);
+  trace(-11.5, -3.5, -11.5, -7.6); trace(-11.5, -7.6, 1.5, -7.6);
+  trace(6, -2.5, 6, -5); trace(6, 2.5, 6, 5); trace(1.5, 0, 6, 0);
+}
+
+{
+  const g = part('Wire grommet', 'A rubber strain relief that keeps a tug on the cable from ripping the wires off the board.', PCB_EX);
+  box(g, 0x222222, { roughness: 0.9 }, 2.6, 2.4, 5, -20.4, 5.8, 0);
+}
+
+const WIRES = [
+  ['GND wire', 0x5a3a22, -1.27, 'Ground (brown or black). It is shared between the motor supply and the control signal.'],
+  ['V+ wire', 0xc62828, 0, 'Motor supply (red), usually 4.8 to 7.4 V for hobby servos. A stalled servo can draw over an amp, so give it a supply that can handle that.'],
+  ['Signal wire', 0xfb8c00, 1.27, 'Control input (orange, yellow or white). It carries a 1 to 2 ms pulse every 20 ms, and the pulse width sets the target angle.']
+];
+for (const [name, color, z, desc] of WIRES) {
+  const g = part(name, desc, PCB_EX);
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-15.5, 7, z), new THREE.Vector3(-19, 7, z), new THREE.Vector3(-24, 6.6, z * 1.2),
+    new THREE.Vector3(-30, 4, z * 1.8), new THREE.Vector3(-34, 3, z * 2)
+  ]);
+  add(g, new THREE.TubeGeometry(curve, 48, 0.55, 10), color, { roughness: 0.55 }, 0, 0, 0);
+}
+
+{
+  const g = part('Servo connector', 'A 3-pin, 2.54 mm pitch female connector (JR or Futaba style). It plugs straight onto standard headers.', PCB_EX);
+  box(g, 0x1a1a1a, { roughness: 0.8 }, 10, 2.8, 8, -39, 1.6, 0);
+}
+
+/* Mode-specific board components */
+
+function soic(g, x, z, pins, w, l, h = 1.5) {
+  box(g, 0x161616, { roughness: 0.7 }, w, h, l, x, TOP + 0.1, z);
+  for (const s of [-1, 1]) for (let i = 0; i < pins; i++)
+    box(g, 0xcfd2d6, METAL, 0.9, 0.25, 0.4, x + s * (w / 2 + 0.3), TOP, z - l / 2 + (i + 0.5) * l / pins);
+  cyl(g, 0x666666, {}, 0.3, TOP + 0.1 + h, TOP + 0.13 + h, x - w / 2 + 0.7, z - l / 2 + 0.7, 12);
+}
+
+function qfn(g, x, z, s, n) {
+  box(g, 0x161616, { roughness: 0.7 }, s, 0.9, s, x, TOP, z);
+  for (let i = 0; i < n; i++) {
+    const t = -s / 2 + (i + 0.5) * s / n;
+    box(g, 0xcfd2d6, METAL, 0.5, 0.2, 0.25, x - s / 2 - 0.15, TOP, z + t);
+    box(g, 0xcfd2d6, METAL, 0.5, 0.2, 0.25, x + s / 2 + 0.15, TOP, z + t);
+    box(g, 0xcfd2d6, METAL, 0.25, 0.2, 0.5, x + t, TOP, z - s / 2 - 0.15);
+    box(g, 0xcfd2d6, METAL, 0.25, 0.2, 0.5, x + t, TOP, z + s / 2 + 0.15);
+  }
+  cyl(g, 0x666666, {}, 0.25, TOP + 0.9, TOP + 0.93, x - s / 2 + 0.6, z - s / 2 + 0.6, 12);
+}
+
+function sot(g, x, z) {
+  box(g, 0x161616, { roughness: 0.7 }, 1.3, 1, 2.9, x, TOP + 0.1, z);
+  for (const [dx, dz] of [[-0.85, -0.95], [-0.85, 0.95], [0.85, 0]])
+    box(g, 0xcfd2d6, METAL, 0.5, 0.3, 0.4, x + dx, TOP, z + dz);
+}
+
+function chip(g, x, z, color) {
+  box(g, 0xd0d4d8, METAL, 1.6, 0.45, 0.8, x, TOP, z);
+  box(g, color, { roughness: 0.6 }, 1, 0.5, 0.82, x, TOP, z);
+}
+
+function electrolytic(g, x, z) {
+  cyl(g, 0x2f4f9a, { roughness: 0.4 }, 1.3, TOP, TOP + 3.2, x, z);
+  cyl(g, 0xc0c4c8, METAL, 1.25, TOP + 3.2, TOP + 3.3, x, z);
+}
+
+let boardParts = [];
+
+function buildBoard() {
+  for (const g of boardParts) {
+    root.remove(g);
+    parts.splice(parts.indexOf(g), 1);
+    g.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+  }
+  boardParts = [];
+  const comp = (name, desc) => {
+    const g = part(name, desc, PCB_EX, { circuit: true });
+    boardParts.push(g);
+    return g;
+  };
+
+  electrolytic(comp('Bulk capacitor',
+    'A reservoir capacitor on the supply. The motor pulls current in sharp spikes, and this smooths them out so the logic does not brown out.'),
+    15.2, -6.6);
+
+  if (mode === 'analog') {
+    soic(comp('Analog servo IC',
+      'A dedicated servo controller chip (NE544 / BA6688 style). It turns the pot voltage into a reference pulse, compares it with the incoming pulse, and outputs an error pulse whose width tracks the angle error.'),
+      -1, 0, 7, 3.9, 8.65);
+    const hb = comp('H-bridge transistors',
+      'Four discrete bipolar transistors in an H-bridge. Switching on one diagonal pair or the other reverses the current through the motor.');
+    [-6.5, -3.5, 3.5, 6.5].forEach(z => sot(hb, 3.2, z));
+    const rc = comp('Timing RC network',
+      'Resistors and capacitors that set the reference one-shot\'s timing, the pulse-stretcher gain and the deadband. They are analog trims, fixed at the factory.');
+    chip(rc, -4.5, -6.6, 0x222222); chip(rc, -4.5, -4.8, 0x222222);
+    chip(rc, -4.5, 4.8, 0xb08a5a); chip(rc, -4.5, 6.6, 0xb08a5a);
+  } else {
+    qfn(comp('Microcontroller',
+      'A small MCU. A timer captures the input pulse width, the ADC samples the pot, and firmware runs a PID loop hundreds of times per second. Deadband, end points and speed are stored in flash, which is why digital servos are programmable.'),
+      -1, 0, 4, 5);
+    const hb = comp('MOSFET H-bridge',
+      'Two dual-MOSFET packages wired as an H-bridge. Their low on-resistance passes more current with less heat, and they can switch at kHz rates.');
+    soic(hb, 3.5, -5, 4, 3.9, 4.9);
+    soic(hb, 3.5, 5, 4, 3.9, 4.9);
+    sot(comp('Voltage regulator',
+      'A small LDO that gives the microcontroller a clean, steady supply even while the motor drags the main rail down.'), -4.5, -5.8);
+    const pas = comp('Passives',
+      'Decoupling capacitors and pull-up/sense resistors around the MCU and the gate drive.');
+    chip(pas, -4.5, -2.8, 0xb08a5a); chip(pas, -4.5, 3.6, 0xb08a5a); chip(pas, -4.5, 6.2, 0x222222); chip(pas, 1.9, 0, 0x222222);
+    const prog = comp('Programming pads',
+      'Test and programming pads. A servo programmer uses them, or the signal wire, to change parameters or flash firmware.');
+    [13.8, 15, 16.2].forEach(x => cyl(prog, 0xd4af37, METAL, 0.45, TOP, TOP + 0.05, x, 7.4, 16));
+  }
+
+  applyExplode();
+  applyXray();
+  applyGlow();
+}
+
+/* ---------- animation ---------- */
+
+function setAngles(theta) {
+  spins.out.rotation.y = spins.horn.rotation.y = spins.screw.rotation.y = theta;
+  const a2 = meshAngle(theta, P_OUT, N.out, P_G2, N.g2s);
+  const a1 = meshAngle(a2, P_G2, N.g2L, P_G1, N.g1s);
+  spins.g2.rotation.y = a2;
+  spins.g1.rotation.y = a1;
+  spins.pin.rotation.y = meshAngle(a1, P_G1, N.g1L, P_PIN, N.pin);
+}
+
+/* ---------- controls ---------- */
+
+const explodeIn = document.getElementById('explode');
+const xrayIn = document.getElementById('xray');
+const spinIn = document.getElementById('spin');
+const circuitBtn = document.getElementById('circuitBtn');
+const modeBtns = document.querySelectorAll('[data-mode]');
+
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) spinIn.checked = false;
+
+function applyExplode() {
+  const t = +explodeIn.value;
+  for (const g of parts) g.position.y = g.userData.explode * t;
+}
+
+function applyXray() {
+  const on = xrayIn.checked;
+  for (const g of parts) if (g.userData.isCase) g.traverse(o => {
+    if (!o.material) return;
+    o.material.transparent = on;
+    o.material.opacity = on ? 0.2 : 1;
+    o.material.depthWrite = !on;
+    o.material.needsUpdate = true;
+  });
+}
+
+let hovered = null;
+let circuitOn = false;
+
+function applyGlow() {
+  for (const g of parts) {
+    const [color, k] = g === hovered ? [0x4f8cff, 0.55]
+      : circuitOn && g.userData.circuit ? [0x26a69a, 0.45] : [0x000000, 0];
+    g.traverse(o => { if (o.material) { o.material.emissive.setHex(color); o.material.emissiveIntensity = k; } });
+  }
+}
+
+explodeIn.addEventListener('input', applyExplode);
+xrayIn.addEventListener('change', applyXray);
+circuitBtn.addEventListener('click', () => setCircuit(!circuitOn));
+
+modeBtns.forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.mode === mode) return;
+  mode = b.dataset.mode;
+  modeBtns.forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+  if (hovered && !parts.includes(hovered)) hovered = null;
+  buildBoard();
+  if (!hovered || !parts.includes(hovered)) hideTip();
+  renderDiagram();
+}));
+
+/* ---------- hover / click picking ---------- */
+
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+
+function partOf(o) {
+  while (o && !o.userData.isPart) o = o.parent;
+  return o;
+}
+
+function pick(ev) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((ev.clientX - r.left) / r.width * 2 - 1, -(ev.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(root, true).map(h => partOf(h.object));
+  // In x-ray mode the ghosted case should not block the parts inside it.
+  return (xrayIn.checked && hit.find(p => !p.userData.isCase)) || hit[0] || null;
+}
+
+function descOf(g) {
+  const d = g.userData.desc;
+  const text = typeof d === 'string' ? d : d[mode];
+  return g.userData.circuit && !circuitOn ? text + ' Click to see the circuit diagram.' : text;
+}
+
+function hideTip() {
+  tip.hidden = true;
+}
+
+function setHover(g, ev) {
+  if (g !== hovered) {
+    hovered = g;
+    applyGlow();
+    renderer.domElement.style.cursor = g ? 'pointer' : 'grab';
+  }
+  if (!g) return hideTip();
+
+  tip.innerHTML = '';
+  const b = document.createElement('b');
+  b.textContent = g.userData.name;
+  const p = document.createElement('p');
+  p.textContent = descOf(g);
+  tip.append(b, p);
+  tip.hidden = false;
+
+  const r = view.getBoundingClientRect();
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX - r.left + 14, y = ev.clientY - r.top + 14;
+  if (x + w > r.width - 8) x = ev.clientX - r.left - w - 14;
+  if (y + h > r.height - 8) y = ev.clientY - r.top - h - 14;
+  tip.style.left = Math.max(8, x) + 'px';
+  tip.style.top = Math.max(8, y) + 'px';
+}
+
+const canvas = renderer.domElement;
+let down = null;
+
+canvas.addEventListener('pointermove', ev => {
+  if (ev.buttons) return hideTip(); // orbiting
+  setHover(pick(ev), ev);
+});
+
+// Touch fires pointerleave right after every tap, which would hide the tapped part's tooltip.
+canvas.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') setHover(null); });
+
+// Safari pinch: macOS trackpads and iPads send non-standard gesture events, and Safari
+// zooms the whole page unless they are cancelled. Trackpad pinches dolly the camera;
+// touch pinches are already handled by OrbitControls' pointer handlers.
+let gestureScale = null; // last event.scale of a trackpad pinch, else null
+let touches = 0;
+const countTouches = ev => { touches = ev.touches.length; };
+['touchstart', 'touchend', 'touchcancel'].forEach(type => canvas.addEventListener(type, countTouches, { passive: true }));
+
+canvas.addEventListener('gesturestart', ev => {
+  ev.preventDefault();
+  gestureScale = touches ? null : 1;
+});
+
+canvas.addEventListener('gesturechange', ev => {
+  ev.preventDefault();
+  if (gestureScale === null || !ev.scale) return;
+  const offset = camera.position.clone().sub(controls.target);
+  const len = THREE.MathUtils.clamp(offset.length() * gestureScale / ev.scale, controls.minDistance, controls.maxDistance);
+  camera.position.copy(controls.target).add(offset.setLength(len));
+  gestureScale = ev.scale;
+});
+
+canvas.addEventListener('gestureend', ev => {
+  ev.preventDefault();
+  gestureScale = null;
+});
+
+// Don't let any wheel events Safari sends during a trackpad pinch zoom a second time.
+view.addEventListener('wheel', ev => {
+  if (gestureScale !== null) { ev.preventDefault(); ev.stopPropagation(); }
+}, { capture: true, passive: false });
+canvas.addEventListener('pointerdown', ev => { down = [ev.clientX, ev.clientY]; });
+
+canvas.addEventListener('pointerup', ev => {
+  if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+  const g = pick(ev);
+  setCircuit(!!g?.userData.circuit);
+  setHover(g, ev); // taps on touch screens have no hover
+});
+
+/* ---------- circuit diagram ---------- */
+
+const diagram = document.getElementById('diagram');
+const svg = document.getElementById('diagSvg');
+
+const DIAGRAMS = {
+  analog: {
+    title: 'Analog servo: simplified signal flow',
+    cols: 5,
+    chip: 'Servo IC',
+    nodes: {
+      in: [0, 0, 'PWM input', '1–2 ms / 20 ms'],
+      cmp: [1, 0, 'Pulse comparator', 'input vs. reference', 'chip'],
+      amp: [2, 0, 'Pulse stretcher', 'width ∝ |error|', 'chip'],
+      hb: [3, 0, 'BJT H-bridge', 'polarity = sign'],
+      mot: [4, 0, 'DC motor', '~10k RPM', 'mech'],
+      os: [1, 1, 'Reference one-shot', 'width ∝ pot voltage', 'chip'],
+      gear: [4, 1, 'Gearbox', `≈ ${RATIO} : 1`, 'mech'],
+      pot: [1, 2, 'Potentiometer', 'V ∝ angle', 'mech'],
+      out: [4, 2, 'Output shaft', 'horn', 'mech']
+    },
+    edges: [['in', 'cmp'], ['cmp', 'amp'], ['amp', 'hb'], ['hb', 'mot'],
+      ['mot', 'gear', 'fb'], ['gear', 'out', 'fb'], ['out', 'pot', 'fb'], ['pot', 'os'], ['os', 'cmp']],
+    note: 'Each incoming pulse fires a reference one-shot whose width follows the pot voltage. The comparator outputs the difference between the two pulses, with its sign giving the direction. That error pulse is stretched and sent to the motor once per 20 ms frame. Small errors make tiny pulses, so close to the target the motor barely pushes. The result is weaker holding torque, slower response and a noticeable deadband, but also low power draw and quiet operation.'
+  },
+  digital: {
+    title: 'Digital servo: simplified signal flow',
+    cols: 6,
+    chip: 'Microcontroller',
+    nodes: {
+      in: [0, 0, 'PWM input', '1–2 ms / 20 ms'],
+      cap: [1, 0, 'Timer capture', 'measures width', 'chip'],
+      pid: [2, 0, 'PID loop', 'firmware', 'chip'],
+      pwm: [3, 0, 'Motor PWM', 'kHz switching', 'chip'],
+      hb: [4, 0, 'MOSFET H-bridge', 'polarity = sign'],
+      mot: [5, 0, 'DC motor', '~10k RPM', 'mech'],
+      ee: [1, 1, 'Flash / EEPROM', 'deadband, limits', 'chip'],
+      adc: [2, 1, 'ADC', 'samples pot', 'chip'],
+      gear: [5, 1, 'Gearbox', `≈ ${RATIO} : 1`, 'mech'],
+      pot: [2, 2, 'Potentiometer', 'V ∝ angle', 'mech'],
+      out: [5, 2, 'Output shaft', 'horn', 'mech']
+    },
+    edges: [['in', 'cap'], ['cap', 'pid'], ['pid', 'pwm'], ['pwm', 'hb'], ['hb', 'mot'],
+      ['mot', 'gear', 'fb'], ['gear', 'out', 'fb'], ['out', 'pot', 'fb'], ['pot', 'adc'], ['adc', 'pid'], ['ee', 'pid', 'dash']],
+    note: 'The microcontroller measures each pulse, samples the pot and recomputes the motor command hundreds of times per second, typically about 300 Hz or more instead of 50 Hz. The motor gets strong correction even for small errors. That means faster response, a stiffer hold and a smaller deadband, at the cost of higher current draw and an audible buzz. Because the loop is code, its parameters can be reprogrammed.'
+  }
+};
+
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  parent.append(e);
+  return e;
+}
+
+function renderDiagram() {
+  const d = DIAGRAMS[mode];
+  // On narrow screens, transpose the grid so the loop runs top to bottom instead of overflowing.
+  const narrow = isNarrow();
+  const W = 118, H = 46, PAD = 14, TOPPAD = 30, CW = narrow ? 128 : 132, RH = narrow ? 70 : 78;
+  const nCols = narrow ? 3 : d.cols, nRows = narrow ? d.cols : 3;
+  const width = PAD * 2 + (nCols - 1) * CW + W, height = TOPPAD + (nRows - 1) * RH + H + PAD;
+  svg.innerHTML = '';
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.style.maxWidth = width * 1.25 + 'px';
+  svg.setAttribute('aria-label', d.title);
+  document.getElementById('diagTitle').textContent = d.title;
+  document.getElementById('diagNote').textContent = d.note;
+
+  const defs = el('defs', {}, svg);
+  for (const [id, c] of [['a', '#bbb'], ['f', '#ffa726']]) {
+    const m = el('marker', { id: 'arr-' + id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    el('path', { d: 'M0,0 L10,5 L0,10 z', fill: c }, m);
+  }
+
+  const pos = {};
+  for (const [k, [c0, r0]] of Object.entries(d.nodes)) {
+    const [c, r] = narrow ? [r0, c0] : [c0, r0];
+    pos[k] = { x: PAD + c * CW + W / 2, y: TOPPAD + r * RH + H / 2 };
+  }
+
+  // dashed outline around the blocks that live on one chip
+  const chip = Object.entries(d.nodes).filter(([, n]) => n[4] === 'chip').map(([k]) => pos[k]);
+  const x0 = Math.min(...chip.map(p => p.x)) - W / 2 - 8, x1 = Math.max(...chip.map(p => p.x)) + W / 2 + 8;
+  const y0 = Math.min(...chip.map(p => p.y)) - H / 2 - 8, y1 = Math.max(...chip.map(p => p.y)) + H / 2 + 8;
+  el('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 10, fill: 'rgba(66,165,245,0.06)', stroke: '#42a5f5', 'stroke-dasharray': '6 4' }, svg);
+  // top-right corner: no arrow enters the chip box there in either layout
+  el('text', { x: x1 - 6, y: y0 - 6, fill: '#42a5f5', 'font-size': 11, 'font-weight': 700, 'text-anchor': 'end' }, svg, d.chip);
+
+  const clip = (a, b, gap) => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const t = Math.min((W / 2 + gap) / Math.abs(dx || 1e-9), (H / 2 + gap) / Math.abs(dy || 1e-9));
+    return { x: a.x + dx * t, y: a.y + dy * t };
+  };
+
+  for (const [a, b, kind] of d.edges) {
+    const p = clip(pos[a], pos[b], 1), q = clip(pos[b], pos[a], 3);
+    const c = kind === 'fb' ? '#ffa726' : '#bbb';
+    el('line', {
+      x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: c, 'stroke-width': 1.6,
+      'marker-end': `url(#arr-${kind === 'fb' ? 'f' : 'a'})`, ...(kind === 'dash' ? { 'stroke-dasharray': '4 3' } : {})
+    }, svg);
+  }
+
+  for (const [k, [, , label, sub, kind]] of Object.entries(d.nodes)) {
+    const { x, y } = pos[k];
+    el('rect', {
+      x: x - W / 2, y: y - H / 2, width: W, height: H, rx: 6,
+      fill: '#121212', stroke: kind === 'mech' ? '#ffa726' : kind === 'chip' ? '#42a5f5' : '#888', 'stroke-width': 1.3
+    }, svg);
+    el('text', { x, y: y - 3, fill: '#f5f5f5', 'font-size': 12, 'font-weight': 700, 'text-anchor': 'middle' }, svg, label);
+    el('text', { x, y: y + 13, fill: '#aaa', 'font-size': 10, 'text-anchor': 'middle' }, svg, sub);
+  }
+}
+
+function setCircuit(on) {
+  circuitOn = on;
+  diagram.hidden = !on;
+  circuitBtn.setAttribute('aria-pressed', String(on));
+  circuitBtn.textContent = on ? 'Hide circuit' : 'Show circuit';
+  applyGlow();
+}
+
+/* ---------- sizing & render loop ---------- */
+
+const isNarrow = () => view.clientWidth < 640;
+let wasNarrow = isNarrow();
+
+new ResizeObserver(() => {
+  const w = view.clientWidth;
+  if (isNarrow() !== wasNarrow) { wasNarrow = !wasNarrow; renderDiagram(); } // rotation / resize
+  const h = Math.round(Math.min(480, Math.max(320, w * 0.62)));
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = camera.aspect < 1.4 ? 44 : 36;
+  camera.updateProjectionMatrix();
+}).observe(view);
+
+const clock = new THREE.Clock();
+let t = 0;
+
+function loop() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (spinIn.checked) {
+    t += dt;
+    setAngles(0.75 * Math.sin(t * 0.45));
+  }
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+// Only render while the widget is on screen.
+new IntersectionObserver(([e]) => {
+  clock.getDelta();
+  renderer.setAnimationLoop(e.isIntersecting ? loop : null);
+}).observe(view);
+
+canvas.style.cursor = 'grab';
+setAngles(0);
+buildBoard();
+renderDiagram();
+</script>
+</body>
+</html>
