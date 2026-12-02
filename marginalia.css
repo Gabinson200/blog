@@ -1,0 +1,334 @@
+/*
+  Marginal notes (scripts/marginalia.js), set like a page of Talmud: the
+  article is a justified block in the centre and the commentary runs around
+  it as continuous justified text, each block opening with the words of the
+  paragraph it discusses. Colours come from the theme variables in styles.css.
+*/
+
+:root {
+  --mg-text: 40rem;  /* width of the central text when the margins are shown */
+  --mg-gap: 1.6rem;  /* channel between the text and the commentary */
+  --mg-width: clamp(11rem, calc((100vw - var(--mg-text) - 6rem) / 2 - var(--mg-gap)), 17rem);
+  --mg-font: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif;
+  --mg-ink: #3a3a3a;
+  --mg-muted: #6b6b6b;
+  --mg-mark: #8a6d3b; /* fleurons, catchwords: a warm, old-ink accent */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --mg-ink: #d6d2c8;
+    --mg-muted: #a8a49b;
+    --mg-mark: #c9a96e;
+  }
+}
+
+#article { position: relative; }
+
+/* Wide screens: widen the page, set the article as a justified block. */
+body.mg-margins .site-main { max-width: none; }
+body.mg-margins #article { max-width: var(--mg-text); margin: 0 auto; }
+body.mg-margins .article-content > p,
+body.mg-margins .article-content > ul,
+body.mg-margins .article-content > ol,
+body.mg-margins .article-content > blockquote {
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+
+/* Narrow screens: room on the right for the "+" button. */
+body.commentary:not(.mg-margins) .site-main { padding-right: 2.75rem; }
+
+/* ---------- bar above the article ---------- */
+
+.mg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: -0.25rem 0 1.25rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  font: 0.85rem/1.4 var(--mg-font);
+  color: var(--mg-muted);
+}
+.mg-bar-label { color: var(--text-color); }
+.mg-bar-link { font-weight: 600; }
+.mg-bar-toggle { margin-left: auto; }
+
+/* ---------- shared controls ---------- */
+
+.mg-link,
+.mg-bar-toggle,
+.mg-toggle,
+.mg-addlink {
+  font: inherit;
+  color: var(--link-color);
+  background: none;
+  border: 0;
+  padding: 0.15rem 0;
+  cursor: pointer;
+}
+.mg-link:hover,
+.mg-bar-toggle:hover,
+.mg-addlink:hover { text-decoration: underline; }
+.mg-link:focus-visible,
+.mg-bar-toggle:focus-visible,
+.mg-toggle:focus-visible,
+.mg-addlink:focus-visible,
+.mg-delete:focus-visible,
+.mg-add:focus-visible,
+.mg-flow:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+.mg-button {
+  font: 600 0.85rem/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: #fff;
+  background: var(--accent-color);
+  border: 0;
+  border-radius: 4px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+.mg-button:disabled { opacity: 0.6; cursor: progress; }
+
+/* ---------- the "+" button beside a paragraph ---------- */
+
+.mg-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.mg-layer > * { pointer-events: auto; }
+
+.mg-add {
+  position: absolute;
+  z-index: 5;
+  width: 1.85rem;
+  height: 1.85rem;
+  margin-left: 0.3rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--card-bg);
+  color: var(--accent-color);
+  font: 600 1.15rem/1 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  -webkit-tap-highlight-color: transparent;
+}
+.mg-add.is-visible { opacity: 1; visibility: visible; }
+/* Invisible bridge over the gap to the text, so moving the mouse from a
+   paragraph to the button never passes over empty space. */
+.mg-add::before {
+  content: '';
+  position: absolute;
+  top: -0.4rem;
+  bottom: -0.4rem;
+  left: -0.9rem;
+  right: 0;
+}
+@media (hover: hover) {
+  .mg-add:hover { background: var(--accent-color); color: #fff; }
+}
+
+/* The paragraph a block of commentary belongs to, while it is hovered. */
+.article-content > .mg-target {
+  background: rgba(201, 169, 110, 0.12);
+  box-shadow: 0 0 0 6px rgba(201, 169, 110, 0.12);
+  border-radius: 2px;
+}
+
+/* ---------- commentary text ---------- */
+
+.mg-flow {
+  margin: 0;
+  font: 0.8rem/1.5 var(--mg-font);
+  color: var(--mg-ink);
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+/* Opening words of the paragraph discussed, like a dibbur ha-matchil. */
+.mg-catch {
+  font-weight: 700;
+  font-size: 1.08em;
+  color: var(--text-color);
+}
+.mg-name {
+  font-variant: small-caps;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--mg-mark);
+}
+.mg-name::after { content: '.'; }
+.mg-body { white-space: pre-line; }
+.mg-sep { color: var(--mg-mark); }
+.mg-addlink {
+  font-size: 0.85em;
+  padding: 0;
+  white-space: nowrap;
+}
+.mg-delete {
+  font: 700 0.9em/1 sans-serif;
+  color: #c62828;
+  background: none;
+  border: 0;
+  padding: 0 0.15em;
+  cursor: pointer;
+}
+.mg-new { animation: mg-flash 2s ease-out; }
+@keyframes mg-flash {
+  from { background: rgba(201, 169, 110, 0.4); }
+  to { background: transparent; }
+}
+
+/* ---------- commentary in the margins (wide screens) ---------- */
+
+.mg-group {
+  position: absolute;
+  width: var(--mg-width);
+}
+.mg-layer .mg-group.mg-right { left: calc(100% + var(--mg-gap)); }
+.mg-layer .mg-group.mg-left { right: calc(100% + var(--mg-gap)); }
+/* Both margins keep a straight edge along the channel around the text. */
+.mg-layer .mg-group.mg-left .mg-flow { text-align-last: right; }
+.mg-layer .mg-group.mg-short.mg-right .mg-flow { text-align: left; }
+.mg-layer .mg-group.mg-short.mg-left .mg-flow { text-align: right; }
+
+/* Long commentary is clamped; click it to zoom it to full size. */
+.mg-layer .mg-group .mg-flow {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  line-clamp: 12;
+  overflow: hidden;
+  border-radius: 6px;
+  transition: background-color 0.15s, box-shadow 0.15s;
+}
+.mg-layer .mg-group.mg-clamped .mg-flow { cursor: zoom-in; }
+.mg-layer .mg-group.mg-open { z-index: 4; }
+.mg-layer .mg-group.mg-open .mg-flow {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: none;
+  max-height: 70vh;
+  overflow: auto;
+  margin: -0.6rem -0.75rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.95rem;
+  text-align: left;
+  text-align-last: auto;
+  background: var(--card-bg);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  cursor: zoom-out;
+}
+
+/* ---------- commentary that wraps below the article ---------- */
+
+.mg-tail {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  columns: 2 13rem;
+  column-gap: var(--mg-gap);
+}
+/* On wide screens the band spans the margins too, as on a Talmud page
+   where the commentary widens once the main text ends. */
+body.mg-margins .mg-tail {
+  width: calc(100% + 2 * (var(--mg-width) + var(--mg-gap)));
+  margin-left: calc(-1 * (var(--mg-width) + var(--mg-gap)));
+  columns: 3 13rem;
+}
+.mg-tail .mg-group {
+  position: static;
+  width: auto;
+  margin-bottom: 0.7rem;
+}
+.mg-tail .mg-flow { font-size: 0.85rem; }
+.mg-tail .mg-group.mg-short .mg-flow { text-align: left; }
+
+/* ---------- inline notes (narrow screens, or margins hidden) ---------- */
+
+.article-content > .mg-inline {
+  margin: -0.35rem 0 1rem;
+  font-family: var(--mg-font);
+}
+.mg-toggle {
+  font-size: 0.8rem;
+  padding: 0.1rem 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+}
+.mg-toggle::before { content: '\2767\00a0'; color: var(--mg-mark); }
+.mg-panel {
+  margin-top: 0.5rem;
+  padding-left: 0.85rem;
+  border-left: 2px solid rgba(201, 169, 110, 0.45);
+}
+.mg-panel .mg-flow { font-size: 0.92rem; }
+
+/* ---------- writing a note ---------- */
+
+.mg-compose {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  padding: 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--card-bg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  font-family: var(--mg-font);
+}
+.mg-group .mg-compose { position: relative; z-index: 3; }
+.mg-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: 16px/1.4 var(--mg-font); /* 16px stops iOS Safari zooming in on focus */
+  color: var(--text-color);
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+}
+textarea.mg-input { resize: vertical; min-height: 5.5rem; }
+.mg-compose-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  font-size: 0.8rem;
+}
+.mg-count { margin-right: auto; color: var(--mg-muted); font-variant-numeric: tabular-nums; }
+.mg-turnstile:empty { display: none; }
+.mg-error { margin: 0; color: #c62828; font-size: 0.8rem; }
+.mg-error:empty { display: none; }
+.mg-fine { margin: 0; font-size: 0.72rem; color: var(--mg-muted); }
+
+/* ---------- notes whose paragraph has since changed ---------- */
+
+.mg-orphans {
+  margin-top: 2.5rem;
+  font-family: var(--mg-font);
+}
+.mg-orphans summary { cursor: pointer; color: var(--mg-muted); font-size: 0.9rem; }
+.mg-orphan { margin-top: 1rem; }
+.mg-excerpt {
+  margin: 0 0 0.3rem;
+  padding-left: 0.6rem;
+  border-left: 3px solid var(--border-color);
+  font-size: 0.8rem;
+  color: var(--mg-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-add, .mg-layer .mg-group .mg-flow { transition: none; }
+  .mg-new { animation: none; }
+}

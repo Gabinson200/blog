@@ -1258,7 +1258,7 @@ Substituting:
 
 $$X[2r+1]=\sum_{n=0}^{N/2-1}\left(x[n]-x[n+N/2]\right)W_N^nW_{N/2}^{rn}$$
 
-Notice that $W_N^n$ depends only on the sample index $n$, not on the frequency index $r$, so in effect the set of $W_N^n$s is just the first half of the first row of $F_N$.
+Notice that $W_N^n$ depends only on the sample index $n$, not on the frequency index $r$, so in effect the set of $W_N^n$s is just the first half of the row $k=1$ of $F_N$.
 
 This means we can include it in another new input sequence:
 
@@ -1374,6 +1374,58 @@ def FFT(x):
 ```
 
 This is it! We have now explored how to go from the conceptual mathematical basis of Fourier series and transforms, rooted in function spaces all the way to an optimized implementation of the Fourier transform!
+
+### Where Did the Matrix Go?
+
+Before we move on, there is a question worth pausing on. We started this section with the DFT as a matrix-vector product $\mathbf X=F_N\mathbf x$, and yet our FFT code never builds $F_N$. Apart from the twiddle factors, the matrix entries seem to have vanished. So where did they go?
+
+The base case: Let's start at the bottom of the recursion. When $N=1$ the DFT is
+
+$$X[0]=\sum_{n=0}^{0}x[n]W_1^{0\cdot n}=x[0]$$
+
+so a 1-point DFT simply returns its input, which is exactly what `if N == 1: return x` does. The first level that does any real work is $N=2$. Tracing one call with input $[x_0,x_1]$:
+
+$$a[0]=x_0+x_1,\qquad b[0]=(x_0-x_1)W_2^0=x_0-x_1$$
+
+Both recursive calls hit the base case, and the interleave gives
+
+$$X=[\,x_0+x_1,\;x_0-x_1\,]
+\qquad\Longleftrightarrow\qquad
+F_2=\begin{bmatrix}1&1\\1&-1\end{bmatrix}$$
+
+So the entries of $F_2$ have not disappeared. They became the $+$ and $-$ of the pairwise sums and differences.
+
+A worked example with $N=4$: Recall
+
+$$F_4=\begin{bmatrix}1&1&1&1\\1&-i&-1&i\\1&-1&1&-1\\1&i&-1&-i\end{bmatrix}$$
+
+At the first level the twiddle factors are $W_4^0=1$ and $W_4^1=-i$, so
+$$a=[\,x_0+x_2,\;\;x_1+x_3\,],\qquad b=[\,(x_0-x_2)\cdot1,\;\;(x_1-x_3)\cdot(-i)\,]$$
+
+Each half then goes through a 2-point DFT (a sum and a difference), and the interleave puts the results in place:
+
+$$
+\begin{aligned}
+X[0]&=a_0+a_1=x_0+x_1+x_2+x_3\\
+X[1]&=b_0+b_1=x_0-ix_1-x_2+ix_3\\
+X[2]&=a_0-a_1=x_0-x_1+x_2-x_3\\
+X[3]&=b_0-b_1=x_0+ix_1-x_2-ix_3
+\end{aligned}
+$$
+
+Reading off the coefficients of each line gives back the four rows of $F_4$ exactly. All 16 entries are still there; they are just never stored.
+
+Each entry is a product along a path. Every input $x[n]$ reaches every output $X[k]$ by exactly one route through the $\log_2 N$ levels of recursion. Along the way it picks up a sign at each level ($+$ if it lands in the $a$ branch, $-$ if it lands in the $b$ branch) and sometimes a twiddle factor. The product of everything it picks up is the matrix entry $F_N[k,n]=W_N^{kn}$.
+
+For example, take $F_4[3,1]=i$:
+
+1. $x_1$ is in the first half, so it enters $b[1]$ with a $+$ sign.
+2. $b[1]$ is multiplied by the twiddle factor $W_4^1=-i$.
+3. At the next level, $X[3]$ is the difference output of the $b$ half, so $b[1]$ arrives with a $-$ sign.
+
+$$(+1)\cdot(-i)\cdot(-1)=i=F_4[3,1]\;\checkmark$$
+
+I hope this is enough handywork to give us at least a decent intuition of how the FFT algorithm works but I do encourage the reader to do an $N=4$ FFT algorithm by hand to really get a feel of how it builds up the DFT matrix.
 
 Don't worry I haven't forgot about the Inverse FFT and the good news is that it is conceptually the same as the FFT, just with a positive exponent to undo the unwinding and a final division by $N$ to normalize the forward DFT. Because the forward DFT sums $N$ contributions without normalizing them, applying the inverse transform without this factor would recover $N$ times the original signal. Dividing by $N$ compensates for this scaling, ensuring that applying the inverse FFT to the FFT of a signal reconstructs the original samples exactly (up to numerical precision).
 

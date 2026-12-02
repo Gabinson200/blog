@@ -1,0 +1,30 @@
+// Cloudflare Workers config for the blog. The whole repository is the site:
+// every file is served as a static asset (minus what .assetsignore lists),
+// and worker/index.js only runs for /api/* (the marginal notes).
+// Setup steps are in README.md under "Hosting on Cloudflare".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "blog",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "blog-notes",
+      // Replace with the id `npx wrangler d1 create blog-notes` prints.
+      "database_id": "fcee6c08-0002-49cc-ab6f-3c88b56e8f72",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  "vars": {
+    // Public Turnstile site key. This one is Cloudflare's always-pass test
+    // key; replace it with the site key of your Turnstile widget.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAF5DLqmvSHz4kL68"
+  },
+  "observability": { "enabled": true }
+}

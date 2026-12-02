@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audio Visualization Pipeline</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #121212;
+    color: #e8e8e8;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    box-sizing: border-box;
+    padding: 8px;
+  }
+  svg { width: 100%; height: auto; max-height: 100vh; display: block; }
+
+  .lane        { fill: #181818; stroke: #2c2c2c; stroke-width: 1; }
+  .lane-label  { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; }
+  .lane-note   { font-size: 12px; fill: #9a9a9a; font-weight: 400; letter-spacing: 0; }
+
+  .box         { fill: #1f1f1f; stroke-width: 1.6; }
+  .audio .box  { stroke: #f5a524; }
+  .main  .box  { stroke: #4cc9f0; }
+  .ring  .box  { stroke: #b388ff; }
+
+  .title       { font-size: 16px; font-weight: 650; fill: #f2f2f2; text-anchor: middle; }
+  .sub         { font-size: 12.5px; fill: #b0b0b0; text-anchor: middle; }
+  .mono        { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+
+  .slot-orig   { fill: #2a2140; stroke: #b388ff; stroke-width: 1; }
+  .slot-mirr   { fill: #1f1f1f; stroke: #b388ff; stroke-width: 1; stroke-dasharray: 3 2; }
+  .slot-text   { font-size: 10px; fill: #cdbdff; text-anchor: middle; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .frame-rect  { fill: none; stroke: #ffffff; stroke-width: 2; }
+  .small       { font-size: 11px; fill: #a99bd6; text-anchor: middle; }
+
+  .flow-audio  { stroke: #f5a524; stroke-width: 2; fill: none; }
+  .flow-ring   { stroke: #b388ff; stroke-width: 2; fill: none; }
+  .flow-main   { stroke: #4cc9f0; stroke-width: 2; fill: none; }
+  .flow-label  { font-size: 12px; fill: #cfcfcf; text-anchor: middle; font-family: ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<svg viewBox="0 0 1000 400" xmlns="http://www.w3.org/2000/svg" role="img"
+     aria-label="Pipeline: microphone, miniaudio callback and mirrored ring buffer on the audio thread; sliding frame and window, FFT, spectrum and display on the main loop.">
+  <defs>
+    <marker id="arrow-audio" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#f5a524"/>
+    </marker>
+    <marker id="arrow-ring" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b388ff"/>
+    </marker>
+    <marker id="arrow-main" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4cc9f0"/>
+    </marker>
+  </defs>
+
+  <!-- ===== Lanes ===== -->
+  <rect class="lane" x="10" y="10"  width="980" height="170" rx="12"/>
+  <rect class="lane" x="10" y="220" width="980" height="170" rx="12"/>
+
+  <text x="26" y="33" class="lane-label" fill="#f5a524">AUDIO THREAD
+    <tspan class="lane-note" dx="8">real-time · copy and return</tspan>
+  </text>
+  <text x="974" y="243" class="lane-label" fill="#4cc9f0" text-anchor="end">
+    <tspan class="lane-note" dx="0">analysis and drawing · ~60 Hz</tspan>
+    <tspan dx="8">MAIN LOOP</tspan>
+  </text>
+
+  <!-- ===== Audio thread ===== -->
+  <g class="audio">
+    <rect class="box" x="40" y="60" width="170" height="90" rx="10"/>
+    <text class="title" x="125" y="96">Microphone</text>
+    <text class="sub"   x="125" y="118">sound → samples</text>
+    <text class="sub"   x="125" y="135">(ADC in hardware)</text>
+
+    <rect class="box" x="280" y="60" width="220" height="90" rx="10"/>
+    <text class="title" x="390" y="90">miniaudio callback</text>
+    <text class="sub"   x="390" y="112">f32 · mono · 48 kHz</text>
+    <text class="sub"   x="390" y="130">~256-frame chunks</text>
+  </g>
+
+  <line class="flow-audio" x1="212" y1="105" x2="276" y2="105" marker-end="url(#arrow-audio)"/>
+  <line class="flow-audio" x1="502" y1="105" x2="576" y2="105" marker-end="url(#arrow-audio)"/>
+  <text class="flow-label" x="539" y="96">mr_write</text>
+
+  <!-- ===== Mirrored ring buffer ===== -->
+  <g class="ring">
+    <rect class="box" x="580" y="45" width="380" height="120" rx="10"/>
+    <text class="title" x="770" y="66">Mirrored ring buffer</text>
+
+    <!-- 8 original slots -->
+    <rect class="slot-orig" x="595" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="617" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="639" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="661" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="683" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="705" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="727" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-orig" x="749" y="76" width="20" height="20" rx="2"/>
+    <!-- 8 mirror slots -->
+    <rect class="slot-mirr" x="771" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="793" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="815" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="837" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="859" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="881" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="903" y="76" width="20" height="20" rx="2"/>
+    <rect class="slot-mirr" x="925" y="76" width="20" height="20" rx="2"/>
+
+    <!-- slot indices: the mirror repeats 0..7 -->
+    <text class="slot-text" x="605" y="90">0</text>
+    <text class="slot-text" x="627" y="90">1</text>
+    <text class="slot-text" x="649" y="90">2</text>
+    <text class="slot-text" x="671" y="90">3</text>
+    <text class="slot-text" x="693" y="90">4</text>
+    <text class="slot-text" x="715" y="90">5</text>
+    <text class="slot-text" x="737" y="90">6</text>
+    <text class="slot-text" x="759" y="90">7</text>
+    <text class="slot-text" x="781" y="90">0</text>
+    <text class="slot-text" x="803" y="90">1</text>
+    <text class="slot-text" x="825" y="90">2</text>
+    <text class="slot-text" x="847" y="90">3</text>
+    <text class="slot-text" x="869" y="90">4</text>
+    <text class="slot-text" x="891" y="90">5</text>
+    <text class="slot-text" x="913" y="90">6</text>
+    <text class="slot-text" x="935" y="90">7</text>
+
+    <!-- one frame read straight across the seam -->
+    <rect class="frame-rect" x="702" y="73" width="114" height="26" rx="4"/>
+
+    <text class="small" x="682" y="114">original</text>
+    <text class="small" x="858" y="114">mirror (copy)</text>
+    <text class="sub" x="770" y="137">a frame is always contiguous, even across the seam</text>
+    <text class="sub" x="770" y="155">lock-free SPSC · shared by both threads</text>
+  </g>
+
+  <!-- ===== Handoff between threads ===== -->
+  <path class="flow-ring" d="M770,167 V200 H140 V266" marker-end="url(#arrow-ring)"/>
+  <text class="flow-label" x="455" y="194">peek(N) · advance(hop)</text>
+
+  <!-- ===== Main loop ===== -->
+  <g class="main">
+    <rect class="box" x="45" y="270" width="190" height="90" rx="10"/>
+    <text class="title" x="140" y="301">Frame + window</text>
+    <text class="sub"   x="140" y="323">copy N samples</text>
+    <text class="sub"   x="140" y="340">× Hann window</text>
+
+    <rect class="box" x="285" y="270" width="190" height="90" rx="10"/>
+    <text class="title" x="380" y="301">FFT</text>
+    <text class="sub"   x="380" y="323">in-place radix-2 DIF</text>
+    <text class="sub"   x="380" y="340">plan: twiddles, bitrev</text>
+
+    <rect class="box" x="525" y="270" width="190" height="90" rx="10"/>
+    <text class="title" x="620" y="301">Spectrum</text>
+    <text class="sub"   x="620" y="323">|X[k]| · φ[k] · dB</text>
+    <text class="sub"   x="620" y="340">bins 0 … N/2</text>
+
+    <rect class="box" x="765" y="270" width="190" height="90" rx="10"/>
+    <text class="title" x="860" y="301">Display</text>
+    <text class="sub"   x="860" y="323">spectrum bars</text>
+    <text class="sub"   x="860" y="340">rubber band (complex plane)</text>
+  </g>
+
+  <line class="flow-main" x1="237" y1="315" x2="281" y2="315" marker-end="url(#arrow-main)"/>
+  <line class="flow-main" x1="477" y1="315" x2="521" y2="315" marker-end="url(#arrow-main)"/>
+  <line class="flow-main" x1="717" y1="315" x2="761" y2="315" marker-end="url(#arrow-main)"/>
+</svg>
+</div>
+</body>
+</html>

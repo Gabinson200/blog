@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'articles.json'  # Workflow triggers ONLY when this file changes
+  workflow_dispatch:     # Or run it by hand (e.g. after changing NEW_SITE_ORIGIN)
 
 permissions:
   contents: write        # Gives permission to commit the new XML file
@@ -22,6 +23,10 @@ jobs:
 
       - name: Run RSS Generator
         run: node scripts/generate-rss.js
+        env:
+          # Repository variable set when the site moves to its own domain,
+          # e.g. https://example.com (no trailing slash). Empty: GitHub Pages URL.
+          SITE_URL: ${{ vars.NEW_SITE_ORIGIN != '' && format('{0}/', vars.NEW_SITE_ORIGIN) || '' }}
 
       - name: Commit and Push changes
         run: |

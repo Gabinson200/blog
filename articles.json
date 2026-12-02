@@ -613,7 +613,7 @@
     "category": "Mathematics",
     "subcategory": "miscellaneous",
     "summary": "Fast Fourier transform and its applications.",
-    "date": "2026-9-19",
+    "date": "2026-11-08",
     "nodeType": "article",
     "links": ["misc_math/Fourier/Fourier"]
   },
@@ -648,6 +648,26 @@
     "nodeType": "subtopic",
     "links": []
   },
+  {
+    "slug": "Robotics/SLAM/SLAM",
+    "title": "Simultaneous Localization and Mapping",
+    "category": "Robotics",
+    "subcategory": "SLAM",
+    "summary": "Introduction to SLAM",
+    "date": "2026-11-27",
+    "nodeType": "subtopic",
+    "links": []
+  },
+  {
+    "slug": "Robotics/Locomotion/Locomotion",
+    "title": "Locomotion",
+    "category": "Robotics",
+    "subcategory": "Locomotion",
+    "summary": "Introduction to Locomotion",
+    "date": "2026-11-28",
+    "nodeType": "subtopic",
+    "links": []
+  },
 
 
 
@@ -659,6 +679,7 @@
     "summary": "Ramblings on AI 1",
     "date": "2026-10-22",
     "nodeType": "article",
+    "commentary": true,
     "links": []
   }
 
