@@ -3,12 +3,30 @@
     <title>TheFirstMan&apos;s Blog</title>
     <link href="https://gabinson200.github.io/blog/feed.xml" rel="self"/>
     <link href="https://gabinson200.github.io/blog/"/>
-    <updated>2026-10-22T00:00:00.000Z</updated>
+    <updated>2026-11-08T00:00:00.000Z</updated>
     <id>https://gabinson200.github.io/blog/</id>
     <author>
         <name>TheFirstMan</name>
     </author>
 
+    <entry>
+        <title>DFT and FFT</title>
+        <link href="https://gabinson200.github.io/blog/article.html?slug=misc_math%2FDFT%2FDFT%20and%20FFT"/>
+        <id>https://gabinson200.github.io/blog/article.html?slug=misc_math%2FDFT%2FDFT%20and%20FFT</id>
+        <published>2026-11-08T00:00:00.000Z</published>
+        <updated>2026-11-08T00:00:00.000Z</updated>
+        <summary>Discrete and Fast Fourier transform.</summary>
+        <category term="Mathematics"/><category term="miscellaneous"/>
+    </entry>
+    <entry>
+        <title>FT Applications</title>
+        <link href="https://gabinson200.github.io/blog/article.html?slug=misc_math%2FFT%20Applications%2FFT%20Applications"/>
+        <id>https://gabinson200.github.io/blog/article.html?slug=misc_math%2FFT%20Applications%2FFT%20Applications</id>
+        <published>2026-11-08T00:00:00.000Z</published>
+        <updated>2026-11-08T00:00:00.000Z</updated>
+        <summary>Fast Fourier transform and its applications.</summary>
+        <category term="Mathematics"/><category term="miscellaneous"/>
+    </entry>
     <entry>
         <title>Technobabble 0.1</title>
         <link href="https://gabinson200.github.io/blog/article.html?slug=ai%2Framblings%2FTechnobabble%200.1"/>
@@ -17,24 +35,6 @@
         <updated>2026-10-22T00:00:00.000Z</updated>
         <summary>Ramblings on AI 1</summary>
         <category term="AI"/><category term="ramblings"/>
-    </entry>
-    <entry>
-        <title>FFT</title>
-        <link href="https://gabinson200.github.io/blog/article.html?slug=misc_math%2FFFT%2FFFT"/>
-        <id>https://gabinson200.github.io/blog/article.html?slug=misc_math%2FFFT%2FFFT</id>
-        <published>2026-09-19T00:00:00.000Z</published>
-        <updated>2026-09-19T00:00:00.000Z</updated>
-        <summary>Fast Fourier transform and its applications.</summary>
-        <category term="Mathematics"/><category term="miscellaneous"/>
-    </entry>
-    <entry>
-        <title>DFT</title>
-        <link href="https://gabinson200.github.io/blog/article.html?slug=misc_math%2FDFT%2FDFT"/>
-        <id>https://gabinson200.github.io/blog/article.html?slug=misc_math%2FDFT%2FDFT</id>
-        <published>2026-07-22T00:00:00.000Z</published>
-        <updated>2026-07-22T00:00:00.000Z</updated>
-        <summary>Discrete Fourier transform and its applications.</summary>
-        <category term="Mathematics"/><category term="miscellaneous"/>
     </entry>
     <entry>
         <title>Applied DDG</title>
