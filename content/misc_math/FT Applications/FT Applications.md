@@ -880,6 +880,15 @@ smooth[k] = (db[k] > smooth[k]) ? db[k] : 0.85f * smooth[k] + 0.15f * db[k];
   Tease the next application.
 -->
 
+# Audio Visualization and Filtering
+
+
+# Image Compression using FFT
+
+
+
+# FFT and Convolution for Image Processing
+
 
 
 
