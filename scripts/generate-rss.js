@@ -5,7 +5,9 @@ const fs = require('fs');
 const path = require('path');
 
 // --- CONFIGURATION ---
-const SITE_URL = 'https://gabinson200.github.io/blog/';
+// Set SITE_URL (with a trailing slash) to build the feed for another host;
+// the GitHub workflow passes the NEW_SITE_ORIGIN repository variable.
+const SITE_URL = process.env.SITE_URL || 'https://gabinson200.github.io/blog/';
 const SITE_TITLE = "TheFirstMan's Blog";
 const AUTHOR_NAME = "TheFirstMan";
 const FEED_FILENAME = 'feed.xml';

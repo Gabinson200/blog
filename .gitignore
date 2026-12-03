@@ -1,3 +1,10 @@
 node_modules/
 # transformers.js model cache used by scripts/build-embeddings.mjs
 .cache/
+
+# Cloudflare: local wrangler state and local secrets
+.wrangler/
+.dev.vars*
+
+# Private notes for the site owner (how to delete margin notes)
+MODERATION.md

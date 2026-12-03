@@ -1,0 +1,22 @@
+# Files in the repository that are not part of the public site.
+# Same format as .gitignore; read by `wrangler deploy`.
+.git
+.github
+.vscode
+.wrangler
+.cache
+node_modules
+worker
+.dev.vars*
+.assetsignore
+.gitignore
+.npmrc
+.nojekyll
+wrangler.jsonc
+package.json
+package-lock.json
+README.md
+scripts/build-embeddings.mjs
+scripts/generate-rss.js
+*.bak
+MODERATION.md

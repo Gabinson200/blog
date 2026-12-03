@@ -5,8 +5,13 @@
  * calculates neighbors, and renders the widget.
  */
 (function () {
-  // CONFIGURATION: UPDATE THIS TO YOUR PRODUCTION URL
-  const DATA_URL = 'https://gabinson200.github.io/blog/webring.json';
+  // The ring's data lives next to this script, wherever it is served from
+  // (the blog's own domain, or the old GitHub Pages address, which keeps a
+  // copy so snippets already on members' sites carry on working).
+  const SCRIPT_URL =
+    (document.currentScript && document.currentScript.src) ||
+    'https://gabinson200.github.io/blog/scripts/webring-widget.js';
+  const DATA_URL = new URL('../webring.json', SCRIPT_URL).href;
   
   const CONTAINER_ID = 'thefirstman-webring';
 

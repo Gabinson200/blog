@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FFT Butterfly Stages</title>
+<style>
+  html, body {
+    margin: 0; padding: 0;
+    background: #121212; color: #e8e8e8;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { padding: 14px 16px 10px; box-sizing: border-box; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .controls .lbl { font-size: 12px; color: #8a8a8a; text-transform: uppercase; letter-spacing: .08em; margin-right: 2px; }
+  .controls .sep { width: 18px; }
+  .controls button {
+    background: #1f1f1f; color: #cfcfcf; border: 1px solid #333; border-radius: 999px;
+    padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .controls button:hover { border-color: #666; }
+  .controls button.on { background: #4cc9f0; color: #0b0b0b; border-color: #4cc9f0; font-weight: 600; }
+  .controls button.n.on { background: #e8e8e8; border-color: #e8e8e8; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 12.5px; color: #b5b5b5; margin: 2px 0 2px 2px; }
+  .legend i { display: inline-block; width: 22px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 7px; }
+  .sumc  { color: #3ddc97; }
+  .diffc { color: #ff6b8b; }
+
+  svg { width: 100%; height: auto; display: block; user-select: none; }
+
+  .hdr  { font-size: 13px; font-weight: 650; fill: #d8d8d8; text-anchor: middle; cursor: pointer; }
+  .hdr.on { fill: #4cc9f0; }
+  .hdrs { font-size: 11px; fill: #8a8a8a; text-anchor: middle; font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+  .edge { stroke: #5a5a5a; stroke-width: 1.3; fill: none; opacity: .62; transition: opacity .15s; }
+  .edge.sum  { stroke: #3ddc97; }      /* into the top output: a = sum   (even rows) */
+  .edge.diff { stroke: #ff6b8b; }      /* into the bottom output: b = difference (odd rows) */
+  .edge.active { opacity: 1; stroke-width: 1.7; }
+  .edge.dim  { opacity: .1; }
+  .edge.hl   { stroke: #ffffff; stroke-width: 2.4; opacity: 1; }
+  .edge.path { stroke: #f5a524; stroke-width: 3; opacity: 1; }
+  .hit { stroke: transparent; stroke-width: 9; fill: none; cursor: pointer; }
+
+  .perm { stroke: #b388ff; stroke-width: 1.2; opacity: .55; fill: none; }
+  .perm.dim  { opacity: .1; }
+  .perm.active { opacity: 1; stroke-width: 1.6; }
+  .perm.path { stroke: #f5a524; stroke-width: 3; opacity: 1; }
+
+  .halo { paint-order: stroke; stroke: #121212; stroke-width: 3px; stroke-linejoin: round; }
+  .tw   { font-size: 11px; fill: #b388ff; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .neg  { font-size: 10px; fill: #8a8a8a; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .tw.dim, .neg.dim { opacity: .15; }
+  .tw.hl, .neg.hl { fill: #ffffff; opacity: 1; }
+
+  .node { fill: #1f1f1f; stroke: #bdbdbd; stroke-width: 1.3; }
+  .node.path { fill: #f5a524; stroke: #f5a524; }
+  .io   { font-size: 13px; fill: #e8e8e8; font-family: ui-monospace, Menlo, Consolas, monospace; cursor: pointer; }
+  .io.sel { fill: #f5a524; font-weight: 700; }
+  .mid  { font-size: 11px; fill: #a99bd6; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .iohit { fill: transparent; cursor: pointer; }
+
+  .info {
+    min-height: 128px; margin-top: 4px; padding: 12px 14px;
+    background: #181818; border: 1px solid #2c2c2c; border-radius: 10px;
+    font-size: 14px; line-height: 1.55; color: #d6d6d6;
+  }
+  .info h4 { margin: 0 0 6px; font-size: 14px; color: #fff; }
+  .info .eq { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13.5px; color: #f2f2f2; }
+  .info .w  { color: #b388ff; }
+  .info .p  { color: #f5a524; }
+  .info .muted { color: #8f8f8f; }
+  .info table { border-collapse: collapse; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .info td { padding: 1px 10px 1px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: #221a33; border: 1px solid #3d2f5c; border-radius: 6px; padding: 2px 7px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls" id="controls"></div>
+  <div class="legend">
+    <span><i style="background:#3ddc97"></i><span class="sumc">sum</span> → top output a[n] → even rows X[2r]</span>
+    <span><i style="background:#ff6b8b"></i><span class="diffc">difference</span> × twiddle → bottom output b[n] → odd rows X[2r+1]</span>
+  </div>
+  <svg id="fg" viewBox="0 0 1000 520" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="info" id="info"></div>
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("fg");
+  const info = document.getElementById("info");
+  const controls = document.getElementById("controls");
+
+  // ---- state (can be preset with ?N=8&view=2&k=3&n=1) ----
+  const qs = new URLSearchParams(location.search);
+  let N = [4, 8, 16].includes(+qs.get("N")) ? +qs.get("N") : 8;
+  let view = qs.get("view") || "all";               // "all" | "1".."L" | "reorder"
+  let selOut = qs.has("k") ? +qs.get("k") : null;   // selected output X[k]
+  let lockIn = qs.has("n") ? +qs.get("n") : null;   // locked input x[n]
+  let hoverIn = null, hoverB = null;
+
+  let L, edges, bfly, perms, nodes, twLabels, negLabels, hdrs, inLabels, outLabels;
+
+  // ---- helpers ----
+  const rev = (i, bits) => { let r = 0; for (let b = 0; b < bits; b++) { r = (r << 1) | (i & 1); i >>= 1; } return r; };
+  const bin = (i, bits) => i.toString(2).padStart(bits, "0");
+  function el(tag, attrs, parent, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (text != null) e.textContent = text;
+    (parent || svg).appendChild(e);
+    return e;
+  }
+  function wSvg(parent, x, y, e) {                  // W_N^e as SVG text
+    const t = el("text", { x, y, class: "tw halo", "text-anchor": "end" }, parent);
+    el("tspan", {}, t, "W");
+    el("tspan", { dy: 4, "font-size": 8 }, t, String(N));
+    el("tspan", { dy: -9, "font-size": 9 }, t, String(e));
+    return t;
+  }
+  const wHtml = (e) => `<span class="w">W<sub>${N}</sub><sup>${e}</sup></span>`;
+  function cval(e) {                                // numeric value of W_N^e
+    const a = -2 * Math.PI * e / N;
+    let re = Math.cos(a), im = Math.sin(a);
+    const r = v => { const x = Math.round(v * 1000) / 1000; return Object.is(x, -0) ? 0 : x; };
+    re = r(re); im = r(im);
+    if (im === 0) return String(re);
+    const imS = Math.abs(im) === 1 ? "i" : Math.abs(im) + "i";
+    if (re === 0) return (im < 0 ? "−" : "") + imS;
+    return `${re} ${im < 0 ? "−" : "+"} ${imS}`;
+  }
+
+  // ---- controls ----
+  function buildControls() {
+    controls.innerHTML = "";
+    const lab = t => { const s = document.createElement("span"); s.className = "lbl"; s.textContent = t; controls.appendChild(s); };
+    const btn = (text, cls, on, fn) => {
+      const b = document.createElement("button");
+      b.textContent = text; b.className = cls + (on ? " on" : "");
+      b.onclick = fn; controls.appendChild(b);
+    };
+    lab("N");
+    [4, 8, 16].forEach(n => btn(String(n), "n", n === N, () => { N = n; view = "all"; selOut = lockIn = null; build(); }));
+    const sep = document.createElement("span"); sep.className = "sep"; controls.appendChild(sep);
+    lab("Show");
+    btn("All", "v", view === "all", () => setView("all"));
+    for (let s = 1; s <= L; s++) btn("Stage " + s, "v", view === String(s), () => setView(String(s)));
+    btn("Reorder", "v", view === "reorder", () => setView("reorder"));
+  }
+  function setView(v) { view = (view === v && v !== "all") ? "all" : v; buildControls(); render(); }
+
+  // ---- geometry ----
+  const TOP = 78, BOT = 495, FX = 880;
+  const Y = i => TOP + i * (BOT - TOP) / (N - 1);
+  const X = c => 130 + c * (560 / L);
+
+  function build() {
+    L = Math.log2(N);
+    if (!(view === "all" || view === "reorder" || (+view >= 1 && +view <= L))) view = "all";
+    if (selOut != null && !(selOut >= 0 && selOut < N)) selOut = null;
+    if (lockIn != null && !(lockIn >= 0 && lockIn < N)) lockIn = null;
+    svg.innerHTML = "";
+    edges = []; bfly = {}; perms = []; nodes = []; twLabels = []; negLabels = []; hdrs = []; inLabels = []; outLabels = [];
+    const r = N >= 16 ? 3.6 : 5;
+
+    const gEdges = el("g", {}), gPerm = el("g", {}), gLab = el("g", {}),
+          gNodes = el("g", {}), gText = el("g", {}), gHit = el("g", {});
+
+    // headers
+    for (let s = 0; s < L; s++) {
+      const cx = (X(s) + X(s + 1)) / 2;
+      const h = el("text", { x: cx, y: 30, class: "hdr" }, gText, "Stage " + (s + 1));
+      h.onclick = () => setView(String(s + 1));
+      hdrs.push({ key: String(s + 1), el: h });
+      el("text", { x: cx, y: 48, class: "hdrs" }, gText, "block size " + (N >> s));
+    }
+    const pcx = (X(L) + 44 + FX - 8) / 2;
+    const hr = el("text", { x: pcx, y: 30, class: "hdr" }, gText, "Reorder");
+    hr.onclick = () => setView("reorder");
+    hdrs.push({ key: "reorder", el: hr });
+    el("text", { x: pcx, y: 48, class: "hdrs" }, gText, "bit reversal");
+
+    // butterflies
+    for (let s = 0; s < L; s++) {
+      const size = N >> s, half = size >> 1, step = 1 << s;
+      for (let start = 0; start < N; start += size) {
+        for (let j = 0; j < half; j++) {
+          const t = start + j, b = t + half, e = j * step, id = s + "-" + t;
+          bfly[id] = { s, t, b, e, size, j };
+          const add = (from, to) => {
+            const x1 = X(s) + r + 1, x2 = X(s + 1) - r - 1;
+            const line = el("line", { x1, y1: Y(from), x2, y2: Y(to), class: "edge" }, gEdges);
+            const hit = el("line", { x1, y1: Y(from), x2, y2: Y(to), class: "hit" }, gHit);
+            hit.addEventListener("mouseenter", () => { hoverB = id; render(); });
+            hit.addEventListener("mouseleave", () => { hoverB = null; render(); });
+            edges.push({ s, from, to, id, line, kind: to === t ? "sum" : "diff" });
+          };
+          add(t, t); add(b, t); add(t, b); add(b, b);
+          negLabels.push({ s, id, el: el("text", { x: X(s) + r + 16, y: Y(b) - 4, class: "neg halo" }, gLab, "−1") });
+          twLabels.push({ s, id, el: wSvg(gLab, X(s + 1) - r - 4, Y(b) + 13, e) });
+        }
+      }
+    }
+
+    // permutation (bit reversal)
+    for (let p = 0; p < N; p++) {
+      const k = rev(p, L);
+      const line = el("line", { x1: X(L) + 44, y1: Y(p), x2: FX - r - 2, y2: Y(k), class: "perm" }, gPerm);
+      perms.push({ p, k, line });
+      el("text", { x: X(L) + r + 6, y: Y(p) + 4, class: "mid halo" }, gText, "X[" + k + "]");
+    }
+
+    // nodes
+    for (let c = 0; c <= L; c++) {
+      nodes[c] = [];
+      for (let i = 0; i < N; i++) nodes[c][i] = el("circle", { cx: X(c), cy: Y(i), r, class: "node" }, gNodes);
+    }
+    nodes[L + 1] = [];
+    for (let k = 0; k < N; k++) nodes[L + 1][k] = el("circle", { cx: FX, cy: Y(k), r, class: "node" }, gNodes);
+
+    // input labels (hover / tap to trace)
+    for (let n = 0; n < N; n++) {
+      const t = el("text", { x: X(0) - r - 10, y: Y(n) + 4.5, class: "io", "text-anchor": "end" }, gText, "x[" + n + "]");
+      inLabels.push(t);
+      const hit = el("rect", { x: 40, y: Y(n) - 11, width: X(0) - 40 + r + 4, height: 22, class: "iohit" }, gHit);
+      hit.addEventListener("mouseenter", () => { hoverIn = n; render(); });
+      hit.addEventListener("mouseleave", () => { hoverIn = null; render(); });
+      hit.addEventListener("click", () => { lockIn = (lockIn === n) ? null : n; render(); });
+    }
+    // output labels (click to select)
+    for (let k = 0; k < N; k++) {
+      const t = el("text", { x: FX + r + 10, y: Y(k) + 4.5, class: "io" }, gText, "X[" + k + "]");
+      outLabels.push(t);
+      const hit = el("rect", { x: FX - r - 4, y: Y(k) - 11, width: 90, height: 22, class: "iohit" }, gHit);
+      hit.addEventListener("click", () => { selOut = (selOut === k) ? null : k; lockIn = null; render(); });
+    }
+
+    buildControls();
+    render();
+  }
+
+  // ---- path from input n to output k (decimation in frequency) ----
+  function tracePath(n, k) {
+    const p = rev(k, L);                 // X[k] sits at position rev(k) after the last stage
+    let pos = n;
+    const steps = [], positions = [n];
+    let total = 0;
+    for (let s = 0; s < L; s++) {
+      const half = N >> (s + 1);         // bit decided at this stage
+      const want = p & half, cur = pos & half;
+      const next = (pos & ~half) | want;
+      let sign = 1, e = null;
+      if (want) {                        // bottom output: (top - bottom) * W
+        sign = cur ? -1 : 1;
+        e = (next % half) << s;
+        total += e + (sign < 0 ? N / 2 : 0);
+      }
+      steps.push({ s, from: pos, to: next, top: !want, sign, e, fromTop: !cur });
+      pos = next;
+      positions.push(pos);
+    }
+    return { steps, positions, total: total % N, p };
+  }
+
+  // ---- render ----
+  function render() {
+    const stageOn = s => view === "all" || view === String(s + 1);
+    const n = lockIn != null ? lockIn : hoverIn;
+    const path = (selOut != null && n != null) ? tracePath(n, selOut) : null;
+    const pathEdges = new Set();
+    if (path) path.steps.forEach(st => pathEdges.add(st.s + ":" + st.from + ":" + st.to));
+
+    edges.forEach(ed => {
+      let c = "edge " + ed.kind;
+      if (pathEdges.has(ed.s + ":" + ed.from + ":" + ed.to)) c += " path";
+      else if (hoverB === ed.id) c += " hl";
+      else if (path) c += " dim";
+      else if (!stageOn(ed.s)) c += " dim";
+      else if (view !== "all") c += " active";
+      ed.line.setAttribute("class", c);
+      if (c.includes("path") || c.includes("hl")) ed.line.parentNode.appendChild(ed.line);
+    });
+    const labCls = (o, base) => {
+      let c = base + " halo";
+      if (hoverB === o.id) c += " hl";
+      else if (path || !stageOn(o.s)) c += " dim";
+      o.el.setAttribute("class", c);
+    };
+    twLabels.forEach(o => labCls(o, "tw"));
+    negLabels.forEach(o => labCls(o, "neg"));
+
+    perms.forEach(pm => {
+      let c = "perm";
+      if (path && pm.p === path.p) c += " path";
+      else if (path) c += " dim";
+      else if (view === "reorder") c += " active";
+      else if (view !== "all") c += " dim";
+      pm.line.setAttribute("class", c);
+      if (c.includes("path")) pm.line.parentNode.appendChild(pm.line);
+    });
+
+    nodes.forEach(col => col.forEach(nd => nd.setAttribute("class", "node")));
+    if (path) {
+      path.positions.forEach((q, c) => nodes[c][q].setAttribute("class", "node path"));
+      nodes[L + 1][selOut].setAttribute("class", "node path");
+    } else if (selOut != null) {
+      nodes[L + 1][selOut].setAttribute("class", "node path");
+    }
+    inLabels.forEach((t, i) => t.setAttribute("class", "io" + (n === i && selOut != null ? " sel" : "")));
+    outLabels.forEach((t, k) => t.setAttribute("class", "io" + (selOut === k ? " sel" : "")));
+    hdrs.forEach(h => h.el.setAttribute("class", "hdr" + (view === h.key ? " on" : "")));
+
+    info.innerHTML = infoHtml(path, n);
+  }
+
+  function infoHtml(path, n) {
+    if (path) {
+      const k = selOut;
+      let rows = "";
+      path.steps.forEach(st => {
+        const where = st.top ? "top output (sum)" : `bottom output (difference) from the ${st.fromTop ? "top" : "bottom"} input`;
+        const f = st.top ? "× 1" : `× (${st.sign > 0 ? "+1" : "−1"}) · ${wHtml(st.e)}`;
+        rows += `<tr><td class="muted">Stage ${st.s + 1}</td><td>row ${st.from} → ${st.to}</td><td class="muted">${where}</td><td>${f}</td></tr>`;
+      });
+      rows += `<tr><td class="muted">Reorder</td><td>row ${path.p} → ${k}</td><td class="muted">${bin(path.p, L)} reversed is ${bin(k, L)}</td><td>× 1</td></tr>`;
+      const kn = (k * n) % N;
+      return `<h4>Path from <span class="p">x[${n}]</span> to <span class="p">X[${k}]</span></h4>
+        <table>${rows}</table>
+        <div class="eq" style="margin-top:6px">product = ${wHtml(path.total)} = ${cval(path.total)}
+        &nbsp;&nbsp;<span class="muted">and k·n mod N = ${k}·${n} mod ${N} = ${kn}</span>
+        &nbsp;→&nbsp;F<sub>${N}</sub>[${k},${n}] = ${wHtml(kn)} ${kn === path.total ? "✓" : "✗"}</div>
+        <div class="muted" style="margin-top:4px">A −1 counts as ${wHtml(N / 2)}, since ${wHtml(N / 2)} = −1.</div>`;
+    }
+    if (hoverB) {
+      const b = bfly[hoverB];
+      return `<h4>Stage ${b.s + 1} butterfly · block size ${b.size} · rows ${b.t} and ${b.b}</h4>
+        <div class="eq"><span class="sumc">top:&nbsp;&nbsp;&nbsp; y[${b.t}] = x[${b.t}] + x[${b.b}]</span> <span class="muted">→ even outputs of this block's DFT</span></div>
+        <div class="eq"><span class="diffc">bottom: y[${b.b}] = (x[${b.t}] − x[${b.b}])</span> · ${wHtml(b.e)}${b.e === 0 ? ' <span class="muted">(= 1)</span>' : ""} <span class="muted">→ odd outputs</span></div>
+        <div class="muted" style="margin-top:6px">The twiddle exponent is j · N/m = ${b.j} · ${N / b.size} = ${b.e}, where j = ${b.j} is the position inside the block's top half.
+        This is the a[n], b[n] split from the derivation, applied to a block of size ${b.size}.</div>`;
+    }
+    if (selOut != null) {
+      return `<h4>Selected <span class="p">X[${selOut}]</span></h4>
+        Hover (or tap) an input <span class="eq">x[n]</span> on the left to trace its single path through the stages.
+        <div class="muted" style="margin-top:6px">Every input reaches every output by exactly one path. The product of the signs and twiddles along it is the matrix entry F<sub>${N}</sub>[k,n] = ${wHtml("kn")}. Click X[${selOut}] again to clear.</div>`;
+    }
+    if (view === "reorder") {
+      let chips = "";
+      for (let p = 0; p < N; p++) {
+        const k = rev(p, L);
+        chips += `<span class="chip">${bin(p, L)} → ${bin(k, L)} &nbsp;(row ${p} holds X[${k}])</span>`;
+      }
+      return `<h4>Reorder: undoing the skipped interleaves</h4>
+        After ${L} stages the outputs come out in bit-reversed order: row p holds X[rev(p)]. Instead of interleaving the even and odd outputs at every level, as the recursive version does, we swap each pair once at the end.
+        <div class="chips">${chips}</div>`;
+    }
+    if (view !== "all") {
+      const s = +view - 1, size = N >> s, half = size >> 1;
+      return `<h4>Stage ${s + 1} · ${N / size} block${N / size > 1 ? "s" : ""} of size ${size}</h4>
+        Each row in the top half of a block is paired with the row ${half} below it. The top output is their <b class="sumc">sum</b>, which feeds the even outputs of the block's DFT; the bottom output is their <b class="diffc">difference</b> times a twiddle factor ${wHtml("j·" + (1 << s))}, which feeds the odd outputs.
+        <div class="muted" style="margin-top:6px">This is the same a[n], b[n] split as the first level of the recursion, applied to every block independently. Stage ${s + 1} needs twiddles ${wHtml(0)} … ${wHtml((half - 1) << s)} in steps of ${1 << s}: every ${1 << s === 1 ? "" : (1 << s) + (s === 1 ? "nd" : s === 2 ? "th" : "th") + " "}entry of one shared table.</div>`;
+    }
+    return `<h4>Radix-2 decimation-in-frequency FFT, N = ${N}</h4>
+      ${L} stages of butterflies, then a bit-reversal reorder. <b>Hover</b> any butterfly to see its equations, use <b>Show</b> to step through the stages one at a time, or <b>click an output</b> X[k] and then hover an input x[n] to trace the path that builds the matrix entry F<sub>${N}</sub>[k,n].`;
+  }
+
+  build();
+})();
+</script>
+</body>
+</html>

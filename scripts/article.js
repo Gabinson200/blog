@@ -91,7 +91,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const key = node.outerHTML;
         const existing = available.get(key)?.shift();
-        const block = existing || { key, node };
+        // fp identifies the paragraph for marginal notes: a hash of its
+        // source text, taken before MathJax/highlighting change the node.
+        const block = existing || {
+          key,
+          node,
+          fp: fingerprint(node.textContent || key),
+          text: node.textContent || ''
+        };
 
         next.push(block);
 
@@ -170,6 +177,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
           root.style.overflowAnchor = 'none';
 
+          // Marginal-note rows (scripts/marginalia.js) sit between blocks;
+          // take them out so only article blocks are reconciled. They are
+          // added back after the 'article:rendered' event below.
+          content
+            .querySelectorAll(':scope > [data-marginalia]')
+            .forEach(node => node.remove());
+
           // Prevent a temporary height reduction while nodes are moved.
           content.style.minHeight =
             content.getBoundingClientRect().height + 'px';
@@ -221,6 +235,18 @@ document.addEventListener('DOMContentLoaded', async () => {
           requestAnimationFrame(() => {
             root.style.overflowAnchor = oldAnchorStyle;
             stopWatchingImages = watchLateImages(content, blocks);
+
+            document.dispatchEvent(new CustomEvent('article:rendered', {
+              detail: {
+                slug,
+                content,
+                blocks: blocks.map(({ node, fp, text }) => ({ node, fp, text })),
+                commentary:
+                  manifest.commentary === true ||
+                  String(frontMatter.commentary) === 'true'
+              }
+            }));
+
             resolve();
           });
         }));
@@ -792,6 +818,20 @@ function rewriteLinksAndMedia(
       );
     }
   });
+}
+
+
+/** Short, stable id for a block's text: FNV-1a hash as 8 hex digits. */
+function fingerprint(text) {
+  const normalized = String(text).replace(/\s+/g, ' ').trim();
+  let hash = 0x811c9dc5;
+
+  for (let i = 0; i < normalized.length; i++) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 

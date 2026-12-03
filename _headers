@@ -1,0 +1,6 @@
+# Response headers for the static files (read by wrangler, not served).
+# Members' sites load the webring data and the feed from other origins.
+/webring.json
+  Access-Control-Allow-Origin: *
+/feed.xml
+  Access-Control-Allow-Origin: *

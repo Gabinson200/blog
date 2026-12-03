@@ -31,7 +31,7 @@
       <p>To join, ask me to add you to the database. Then, add this snippet to your site:</p>
       <pre class="code-block">
         &lt;div id="thefirstman-webring"&gt;&lt;/div&gt;
-        &lt;script src="https://gabinson200.github.io/blog/scripts/webring-widget.js"&gt;&lt;/script&gt;
+        &lt;script src="<span id="webring-widget-url">https://gabinson200.github.io/blog/scripts/webring-widget.js</span>"&gt;&lt;/script&gt;
       </pre>
     </main>
     <footer class="site-footer">
@@ -39,6 +39,12 @@
     <script src="scripts/main.js"></script>
     <script src="scripts/webring-widget.js"></script>
     <script>
+      // Show the widget's address on whichever host serves this page.
+      if (location.protocol.startsWith('http')) {
+        document.getElementById('webring-widget-url').textContent =
+          new URL('scripts/webring-widget.js', location.href).href;
+      }
+
       // Simple script to render the full list on this specific page
       fetch('webring.json')
         .then(r => r.json())

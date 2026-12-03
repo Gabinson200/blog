@@ -1,0 +1,112 @@
+name: GitHub Pages redirect to the new domain
+
+# Once the blog lives on its own domain (Cloudflare), the old
+# https://gabinson200.github.io/blog/ address should keep working. This
+# replaces the GitHub Pages copy of the site with:
+#   - a page for every old URL that forwards to the same path on the new
+#     domain (query string and #anchor included), plus a 404.html doing the
+#     same for every other path (images, articles' files, ...);
+#   - copies of feed.xml, webring.json and scripts/webring-widget.js with
+#     their links pointed at the new domain, so RSS readers and webring
+#     snippets on members' sites carry on working.
+#
+# It does nothing until the repository variable NEW_SITE_ORIGIN is set
+# (Settings > Secrets and variables > Actions > Variables), e.g.
+# https://example.com with no trailing slash, and Settings > Pages >
+# Source is "GitHub Actions". See README.md, "Hosting on Cloudflare".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages-redirect
+  cancel-in-progress: true
+
+jobs:
+  redirect:
+    if: ${{ vars.NEW_SITE_ORIGIN != '' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build the redirect site
+        env:
+          NEW_ORIGIN: ${{ vars.NEW_SITE_ORIGIN }}
+          OLD_PREFIX: /${{ github.event.repository.name }}
+          OLD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: |
+          node - <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+
+          const origin = process.env.NEW_ORIGIN.replace(/\/+$/, '');
+          const prefix = process.env.OLD_PREFIX.toLowerCase();
+          const oldUrl = process.env.OLD_URL.toLowerCase();
+          const out = '_site';
+          const esc = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+          fs.rmSync(out, { recursive: true, force: true });
+          fs.mkdirSync(path.join(out, 'scripts'), { recursive: true });
+          fs.writeFileSync(path.join(out, '.nojekyll'), '');
+
+          const page = target => `<!DOCTYPE html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <title>This blog has moved</title>
+          <meta name="robots" content="noindex">
+          ${target ? `<link rel="canonical" href="${esc(target)}">` : ''}
+          <meta http-equiv="refresh" content="0; url=${esc(target || origin + '/')}">
+          <script>
+            var path = location.pathname;
+            if (path.toLowerCase().indexOf(${JSON.stringify(prefix)}) === 0) path = path.slice(${prefix.length});
+            location.replace(${JSON.stringify(origin)} + (path || '/') + location.search + location.hash);
+          </script>
+          </head>
+          <body>
+          <p>This blog has moved to <a href="${esc(target || origin + '/')}">${esc(origin.replace(/^https?:\/\//, ''))}</a>.</p>
+          </body>
+          </html>
+          `.replace(/^ {10}/gm, '');
+
+          for (const file of fs.readdirSync('.')) {
+            if (!file.endsWith('.html')) continue;
+            const target = origin + '/' + (file === 'index.html' ? '' : file);
+            fs.writeFileSync(path.join(out, file), page(target));
+          }
+          fs.writeFileSync(path.join(out, '404.html'), page(null));
+
+          // Same files, with the old address swapped for the new one.
+          const rewrite = (from, to = from) => {
+            let text = fs.readFileSync(from, 'utf8');
+            text = text.replace(new RegExp(oldUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), origin + '/');
+            fs.writeFileSync(path.join(out, to), text);
+          };
+          rewrite('feed.xml');
+          rewrite('webring.json');
+          rewrite('scripts/webring-widget.js');
+
+          console.log(fs.readdirSync(out, { recursive: true }).join('\n'));
+          EOF
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
